@@ -1,0 +1,27 @@
+.back { margin: 0 0 .75rem; }
+.back a { text-decoration: none; }
+.notice { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.stale { opacity: .55; transition: opacity .2s; }
+
+.list { padding: .5rem 0 1rem; }
+.list .hint { padding: 0 1.1rem; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .55rem .9rem; text-align: right; white-space: nowrap; }
+thead th { font-size: .85rem; vertical-align: bottom; }
+tbody tr { border-top: 1px solid var(--border); }
+tbody th { font-weight: 500; }
+.l { text-align: left; }
+.note { display: block; font-size: .75rem; color: var(--muted); font-weight: 400; }
+td.best { font-weight: 700; }
+
+/* A player's column heading: their name (a link to their pages) with Remove under it. */
+.who-col { display: inline-flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.who { display: inline-flex; align-items: center; gap: .5rem; color: var(--text); text-decoration: none; font-weight: 700; }
+.who img { border-radius: 50%; }
+button.link.remove { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; text-decoration: underline; }
+
+.add h2 { margin-top: 0; }
+.add .hint { margin: 0 0 .6rem; }
+
+@media (max-width: 640px) { th, td { padding: .5rem .5rem; } }

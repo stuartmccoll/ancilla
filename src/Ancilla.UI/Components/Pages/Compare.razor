@@ -1,0 +1,191 @@
+@page "/players/compare"
+@inject HaloSession Session
+@inject NavigationManager Nav
+
+<PageTitle>Compare players · Ancilla</PageTitle>
+
+<p class="back"><a href="matches/players">&larr; Players</a></p>
+
+<div class="page-head">
+    <div>
+        <h1>Compare players</h1>
+        <p>Service records side by side, up to @PlayerComparison.MaxPlayers players. Most figures are per match, so more games don't mean bigger numbers.</p>
+    </div>
+</div>
+
+@if (_dropped)
+{
+    <p class="notice" role="status">Some players in the link were left out: their IDs weren't valid, they were listed twice, or there were more than @PlayerComparison.MaxPlayers.</p>
+}
+
+<StatsFilterBar Filter="_filter" FilterChanged="SetFilterAsync" />
+
+<section class="card list @(_loading > 0 ? "stale" : "")" aria-busy="@(_loading > 0 ? "true" : "false")">
+    <div class="table-wrap">
+        <table class="cmp">
+            <caption class="visually-hidden">Service records of @string.Join(", ", _xuids.Select(NameOf)), one column each. The best figure in each row is marked.</caption>
+            <thead>
+                <tr>
+                    <th class="l" scope="col">Stat</th>
+                    @foreach (var x in _xuids)
+                    {
+                        var u = _users?.GetValueOrDefault(x);
+                        <th scope="col">
+                            <span class="who-col">
+                                <a class="who" href="@(x == Session.Xuid ? "" : $"players/{x}")">
+                                    @if (u?.Gamerpic?.Small is { } pic) { <img src="@pic" alt="" width="28" height="28" loading="lazy" /> }
+                                    <span>@NameOf(x)</span>
+                                </a>
+                                @if (_xuids.Count > 1)
+                                {
+                                    <button class="link remove" @onclick="() => Remove(x)" aria-label="@($"Remove {NameOf(x)} from the comparison")">Remove</button>
+                                }
+                            </span>
+                        </th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in PlayerComparison.Rows(_xuids.Select(x => _records.GetValueOrDefault(x)).ToList()))
+                {
+                    <tr>
+                        <th class="l" scope="row">@row.Label@if (row.Note is { } note) { <span class="note">@note</span> }</th>
+                        @for (var i = 0; i < _xuids.Count; i++)
+                        {
+                            var best = row.Best.Contains(i);
+                            <td class="@(best ? "best" : "")">@row.Show(i)@if (best) { <span class="visually-hidden"> (best)</span> }</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @foreach (var (x, message) in _xuids.Where(_errors.ContainsKey).Select(x => (x, _errors[x])))
+    {
+        <p class="error hint" role="alert">@NameOf(x): @message</p>
+    }
+    @foreach (var x in _xuids.Where(x => _records.GetValueOrDefault(x) is { MatchesCompleted: 0 }))
+    {
+        <p class="muted hint">@NameOf(x) has no matches for this filter.</p>
+    }
+    <p class="hint">Bold marks the best figure in a row; matches and time played are there for context. <a href="about#numbers">How these are worked out</a>.</p>
+</section>
+
+<section class="card add" aria-labelledby="add-h">
+    <h2 id="add-h">Add a player</h2>
+    @if (_xuids.Count >= PlayerComparison.MaxPlayers)
+    {
+        <p class="muted">That's the most one comparison shows. Remove a player to add another.</p>
+    }
+    else if (_suggestions is null)
+    {
+        <p class="muted">Looking through your recent games…</p>
+    }
+    else
+    {
+        var options = _suggestions.Where(x => !_xuids.Contains(x)).ToList();
+        @if (options.Count == 0)
+        {
+            <p class="muted">Nobody else has been in more than one of your last @Recent games.</p>
+        }
+        else
+        {
+            <p class="hint">From your last @Recent games, most seen first.</p>
+            <div class="chips" role="group" aria-label="Players to add">
+                @foreach (var x in options)
+                {
+                    <button class="chip" @onclick="() => Add(x)" aria-label="@($"Add {NameOf(x)}")">+ @NameOf(x)</button>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    /// <summary>The players, as a comma-separated list of XUIDs. Empty: just you.</summary>
+    [SupplyParameterFromQuery(Name = "players")] public string? PlayersQuery { get; set; }
+
+    private const int Recent = 50;
+    private const int MaxSuggestions = 8;
+
+    private IReadOnlyList<string> _xuids = [];
+    private bool _dropped;
+    private StatsFilter _filter = new();
+    private readonly Dictionary<string, ServiceRecord> _records = [];
+    private readonly Dictionary<string, string> _errors = [];
+    private IReadOnlyDictionary<string, UserProfile>? _users;
+    private List<string>? _suggestions;
+    private int _loading;
+    private int _version;
+
+    private string NameOf(string xuid) =>
+        xuid == Session.Xuid ? "You" : _users?.GetValueOrDefault(xuid)?.Gamertag ?? "Player";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var xuids = PlayerComparison.ParsePlayers(PlayersQuery, out _dropped);
+        _xuids = xuids.Count > 0 ? xuids : [Session.Xuid];
+        _filter = Session.StatsFilter;
+        var users = Session.GetUsersAsync(_xuids);
+        var load = LoadAsync();
+        _ = LoadSuggestionsAsync();
+        _users = await users;
+        StateHasChanged();
+        await load;
+    }
+
+    private async Task SetFilterAsync(StatsFilter filter)
+    {
+        if (filter == _filter) return;
+        _filter = Session.StatsFilter = filter;
+        await LoadAsync();
+    }
+
+    // Every player's record at once; each shows as it arrives, and one that fails doesn't stop the rest.
+    private async Task LoadAsync()
+    {
+        var version = ++_version;
+        var filter = _filter;
+        _records.Clear();
+        _errors.Clear();
+        _loading = _xuids.Count;
+        await Task.WhenAll(_xuids.Select(async x =>
+        {
+            try
+            {
+                var record = await Session.Player(x).GetServiceRecordAsync(filter);
+                if (version == _version) _records[x] = record;
+            }
+            catch (Exception ex)
+            {
+                if (version == _version) _errors[x] = PlayerPage.Explain(ex, other: x != Session.Xuid);
+            }
+            finally
+            {
+                if (version == _version) _loading--;
+                StateHasChanged();
+            }
+        }));
+    }
+
+    // People from your recent games, to add without knowing their XUID.
+    private async Task LoadSuggestionsAsync()
+    {
+        if (_suggestions is not null) return;
+        try
+        {
+            var recent = await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.All, Recent);
+            var companions = Companion.FromMatches(recent, Session.Xuid).Values
+                .Where(c => c.Games >= 2).OrderByDescending(c => c.Games).ThenByDescending(c => c.LastPlayed)
+                .Take(MaxSuggestions).Select(c => c.Xuid).ToList();
+            var users = await Session.GetUsersAsync([.. companions, .. _xuids]);
+            _users = users;
+            _suggestions = [Session.Xuid, .. companions];
+        }
+        catch (HttpRequestException) { _suggestions = [Session.Xuid]; }   // you can still add yourself back
+        StateHasChanged();
+    }
+
+    private void Add(string xuid) => Nav.NavigateTo(PlayerComparison.Link([.. _xuids, xuid]));
+    private void Remove(string xuid) => Nav.NavigateTo(PlayerComparison.Link(_xuids.Where(x => x != xuid)));
+}

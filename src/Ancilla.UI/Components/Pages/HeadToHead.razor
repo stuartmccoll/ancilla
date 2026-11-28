@@ -37,6 +37,7 @@ else
         </div>
     </div>
     <p class="muted center">@c.Games shared @(c.Games == 1 ? "game" : "games") in @RangeText · last played @Fmt.Ago(c.LastPlayed)</p>
+    <p class="center"><a href="@PlayerComparison.Link([Session.Xuid, Xuid])">Compare your whole service records &rarr;</a></p>
 
     <section class="tiles">
         <div class="tile"><span class="label">As teammates</span>

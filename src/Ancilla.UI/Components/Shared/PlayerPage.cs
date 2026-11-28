@@ -93,10 +93,13 @@ public abstract partial class PlayerPage : ComponentBase
     /// An error for the page. A 404 for someone else says the service has nothing for them, rather
     /// than showing the URL (which has their XUID in it).
     /// </summary>
-    protected string Explain(Exception ex) =>
-        IsOther && ex is HttpRequestException { StatusCode: HttpStatusCode.NotFound }
+    protected string Explain(Exception ex) => Explain(ex, IsOther);
+
+    /// <summary><see cref="Explain(Exception)"/> for any page: <paramref name="other"/> is whether the request was about someone else.</summary>
+    public static string Explain(Exception ex, bool other) =>
+        other && ex is HttpRequestException { StatusCode: HttpStatusCode.NotFound }
             ? "Halo Waypoint has no stats for this player. The link may be wrong, or they may never have played matchmaking."
-            : IsOther && ex is HttpRequestException { StatusCode: not HttpStatusCode.Unauthorized }
+            : other && ex is HttpRequestException { StatusCode: not HttpStatusCode.Unauthorized }
                 ? "Halo Waypoint didn't return this player's stats. Try again in a moment."
                 : SignIn.Explain(ex);
 

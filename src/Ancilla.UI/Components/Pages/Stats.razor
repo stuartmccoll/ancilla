@@ -18,6 +18,11 @@
         <p>@(IsOther ? $"{Name}'s lifetime matchmade stats." : "Lifetime matchmade stats.")</p>
     </div>
     <div class="head-actions">
+        @* Only once there's a record to compare: a player with none gets the error instead. *@
+        @if (IsOther && _sr is not null)
+        {
+            <a class="compare-link" href="@PlayerComparison.Link([Session.Xuid, Player!.Xuid])">Compare with you</a>
+        }
         @if (Player?.ServiceRecordFetchedAt is { } at && _sr is not null)
         {
             <span class="muted updated">Updated @at.ToString("HH:mm")</span>

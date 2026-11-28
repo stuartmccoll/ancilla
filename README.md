@@ -162,7 +162,7 @@ tests in their own Ubuntu job.
 
 ## Pages
 
-Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Players · About · Settings, Diagnostics (from the user menu and the footer)
+Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Players (and Compare players) · About · Settings, Diagnostics (from the user menu and the footer)
 
 Another player's pages live under `/players/{xuid}`, with the same paths as yours: Overview
 (`/players/{xuid}`, their Home), Service record (`/stats`), Medals (`/stats/medals`), History
@@ -203,6 +203,10 @@ Another player's pages live under `/players/{xuid}`, with the same paths as your
 - **Players**: everyone who's been in at least two of your last 50/100/200 games (or all stored ones), with your record
   with them as teammates and against them as opponents. Select a player for a head-to-head: per-game
   averages side by side and the list of shared matches.
+- **Compare players** (`/players/compare?players={xuid},{xuid}`, from Players, a head-to-head or another
+  player's service record): up to 4 players' service records side by side, with the Stats page's filter.
+  Most figures are per match, and the best in each row is in bold. Add people from your recent games, or
+  remove anyone.
 - **Another player's pages**: select a name on any scoreboard, or a player in Players, to see their
   overview (Home without the Progress card), service record, medals, history, trends and insights,
   under their own tabs with **Back to you**. A match opened from their history shows their row, score

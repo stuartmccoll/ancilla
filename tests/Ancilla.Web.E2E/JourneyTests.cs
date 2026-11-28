@@ -80,6 +80,29 @@ public sealed class JourneyTests(AppFixture app)
     }
 
     [Fact]
+    public async Task From_a_head_to_head_to_a_comparison_then_add_and_remove_players()
+    {
+        var page = await app.NewPageAsync();
+        await page.OpenAsync($"players/{Spartans.Carter.Xuid}/versus");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Compare your whole service records" }).ClickAsync();
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("Compare players");
+        var heads = page.Locator("thead .who span");
+        await Expect(heads).ToHaveTextAsync(["You", "Carter A259"]);
+        await Expect(page.Locator("nav.tabs a[aria-current=page]")).ToHaveTextAsync("Players");
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add Kat B320" }).ClickAsync();
+        await Expect(heads).ToHaveTextAsync(["You", "Carter A259", "Kat B320"]);
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($"players={Spartans.NobleSix.Xuid},{Spartans.Carter.Xuid},{Spartans.Kat.Xuid}$"));
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove Carter A259 from the comparison" }).ClickAsync();
+        await Expect(heads).ToHaveTextAsync(["You", "Kat B320"]);
+        await Expect(page.Locator("td.best").First).ToBeVisibleAsync();
+
+        await page.GoBackAsync();
+        await Expect(heads).ToHaveTextAsync(["You", "Carter A259", "Kat B320"]);
+    }
+
+    [Fact]
     public async Task The_chosen_theme_survives_a_reload()
     {
         var page = await app.NewPageAsync();
