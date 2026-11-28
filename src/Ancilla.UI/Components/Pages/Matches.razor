@@ -86,23 +86,23 @@ else if (S.Rows.Count == 0 && S.Error is null)
 }
 else if (S.HasMore)
 {
-    <div class="center"><button class="secondary" @onclick="Session.LoadMoreMatchesAsync">Load 25 more</button></div>
+    <div class="center"><button class="secondary" @onclick="Session.Mine.LoadMoreMatchesAsync">Load 25 more</button></div>
 }
 
 @code {
-    private MatchListState S => Session.Matches;
+    private MatchListState S => Session.Mine.Matches;
 
     protected override async Task OnInitializedAsync()
     {
         Session.MatchesChanged += OnChanged;
-        if (S.Rows.Count == 0 && S.HasMore) await Session.LoadMoreMatchesAsync();
+        if (S.Rows.Count == 0 && S.HasMore) await Session.Mine.LoadMoreMatchesAsync();
     }
 
     private async Task SetTypeAsync(MatchHistoryType t)
     {
         if (S.Type == t) return;
-        Session.SetMatchType(t);
-        await Session.LoadMoreMatchesAsync();
+        Session.Mine.SetMatchType(t);
+        await Session.Mine.LoadMoreMatchesAsync();
     }
 
     // Rows fill in from background tasks; throttle re-renders to one per frame-ish.

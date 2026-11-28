@@ -215,14 +215,14 @@
 
     private async Task LoadStatsAsync()
     {
-        _sr = await Session.GetServiceRecordAsync();
+        _sr = await Session.Mine.GetServiceRecordAsync();
         Refresh();
         try { _book = await Session.GetMedalBookAsync(); } catch (HttpRequestException) { }
     }
 
     private async Task LoadMatchesAsync()
     {
-        _recent = await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, RecentCount);
+        _recent = await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, RecentCount);
         _companions = Companion.FromMatches(_recent, Session.Xuid).Values
             .Where(c => c.Games >= 2).OrderByDescending(c => c.Games).ThenByDescending(c => c.LastPlayed).Take(4).ToList();
         Refresh();

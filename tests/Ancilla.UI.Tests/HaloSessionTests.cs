@@ -68,13 +68,55 @@ public sealed class HaloSessionTests : IDisposable
     public async Task Signing_out_forgets_everything()
     {
         var s = await _h.SignedInAsync();
-        await s.GetServiceRecordAsync();
+        await s.Mine.GetServiceRecordAsync();
+        await s.Mine.LoadMoreMatchesAsync();
+        var before = s.Mine;
         s.Report = new ProgressReport("Noble Six", 1, new CareerStatus(0, 1, "", null, 0, 1, false), [], new XpPerMatchEstimate(1, ""), []);
         await s.SignOutAsync();
         Assert.False(s.IsSignedIn);
         Assert.Null(s.Report);
         Assert.Null(s.ServiceTag);
-        Assert.Empty(s.Matches.Rows);
+        Assert.Throws<InvalidOperationException>(() => s.Mine);
+
+        await s.SignInAsync(Token);
+        Assert.NotSame(before, s.Mine);
+        Assert.Empty(s.Mine.Matches.Rows);
+    }
+
+    // ---- Players --------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Each_player_has_their_own_data()
+    {
+        var s = await _h.SignedInAsync();
+        Assert.Same(s.Mine, s.Player(NobleSix.Xuid));
+        var kat = s.Player(Kat.Xuid);
+        Assert.Same(kat, s.Player(Kat.Xuid));
+        Assert.NotSame(s.Mine, kat);
+        Assert.Equal(Kat.Xuid, kat.Xuid);
+
+        await s.Mine.GetServiceRecordAsync();
+        await Assert.ThrowsAsync<HttpRequestException>(() => kat.GetServiceRecordAsync());   // the fake only serves Noble Six
+        Assert.Equal(1, Requests($"xuid({Kat.Xuid})/Matchmade/servicerecord"));
+        Assert.Equal(1, Requests($"xuid({NobleSix.Xuid})/Matchmade/servicerecord"));
+
+        await s.Mine.LoadMoreMatchesAsync();
+        Assert.NotEmpty(s.Mine.Matches.Rows);
+        Assert.Empty(kat.Matches.Rows);
+    }
+
+    [Fact]
+    public async Task A_malformed_xuid_is_refused()
+    {
+        var s = await _h.SignedInAsync();
+        Assert.Throws<ArgumentException>(() => s.Player("../../users/me"));
+    }
+
+    [Fact]
+    public void Nobody_has_data_before_signing_in()
+    {
+        var s = _h.NewSession();
+        Assert.Throws<InvalidOperationException>(() => s.Player(Kat.Xuid));
     }
 
     // ---- Service records ------------------------------------------------------------------
@@ -83,11 +125,11 @@ public sealed class HaloSessionTests : IDisposable
     public async Task The_service_record_is_kept_until_refreshed()
     {
         var s = await _h.SignedInAsync();
-        await s.GetServiceRecordAsync();
-        await s.GetServiceRecordAsync();
+        await s.Mine.GetServiceRecordAsync();
+        await s.Mine.GetServiceRecordAsync();
         Assert.Equal(1, Requests("/servicerecord"));
-        Assert.NotNull(s.ServiceRecordFetchedAt);
-        await s.GetServiceRecordAsync(refresh: true);
+        Assert.NotNull(s.Mine.ServiceRecordFetchedAt);
+        await s.Mine.GetServiceRecordAsync(refresh: true);
         Assert.Equal(2, Requests("/servicerecord"));
     }
 
@@ -96,15 +138,15 @@ public sealed class HaloSessionTests : IDisposable
     {
         var s = await _h.SignedInAsync();
         _h.Halo.Fail(u => u.AbsolutePath.EndsWith("/servicerecord") && Requests("/servicerecord") <= 1);
-        await Assert.ThrowsAsync<HttpRequestException>(() => s.GetServiceRecordAsync());
-        Assert.Equal(_h.World.ServiceRecord().MatchesCompleted, (await s.GetServiceRecordAsync()).MatchesCompleted);
+        await Assert.ThrowsAsync<HttpRequestException>(() => s.Mine.GetServiceRecordAsync());
+        Assert.Equal(_h.World.ServiceRecord().MatchesCompleted, (await s.Mine.GetServiceRecordAsync()).MatchesCompleted);
     }
 
     [Fact]
     public async Task Pvp_is_everything_minus_firefight()
     {
         var s = await _h.SignedInAsync();
-        var pvp = await s.GetServiceRecordAsync(new StatsFilter(StatsScope.PvP));
+        var pvp = await s.Mine.GetServiceRecordAsync(new StatsFilter(StatsScope.PvP));
         var games = _h.World.Matchmade().Where(g => !g.IsPve).ToList();
         Assert.Equal(games.Count, pvp.MatchesCompleted);
         Assert.Equal(games.Sum(g => g.Me.Stats!.CoreStats.Kills), pvp.CoreStats.Kills);
@@ -119,7 +161,7 @@ public sealed class HaloSessionTests : IDisposable
     public async Task Other_filters_go_straight_to_the_api(StatsScope scope, RankedFilter ranked, string query)
     {
         var s = await _h.SignedInAsync();
-        await s.GetServiceRecordAsync(new StatsFilter(scope, ranked));
+        await s.Mine.GetServiceRecordAsync(new StatsFilter(scope, ranked));
         Assert.Contains(_h.Halo.Requests, r => r.Uri.AbsolutePath.EndsWith("/servicerecord") && r.Uri.Query == query);
     }
 
@@ -127,7 +169,7 @@ public sealed class HaloSessionTests : IDisposable
     public async Task Ranked_pvp_subtracts_ranked_firefight()
     {
         var s = await _h.SignedInAsync();
-        var r = await s.GetServiceRecordAsync(new StatsFilter(StatsScope.PvP, RankedFilter.Ranked));
+        var r = await s.Mine.GetServiceRecordAsync(new StatsFilter(StatsScope.PvP, RankedFilter.Ranked));
         Assert.Equal(_h.World.Matchmade().Count(g => g.IsRanked && !g.IsPve), r.MatchesCompleted);
         Assert.Contains(_h.Halo.Requests, x => x.Uri.Query == "?gameVariantCategory=42&isRanked=true");
     }
@@ -137,12 +179,12 @@ public sealed class HaloSessionTests : IDisposable
     {
         _h.Halo.Fail("gameVariantCategory=15");   // Capture the Flag is down
         var s = await _h.SignedInAsync();
-        var modes = await s.GetModeRecordsAsync(new StatsFilter(StatsScope.PvP));
+        var modes = await s.Mine.GetModeRecordsAsync(new StatsFilter(StatsScope.PvP));
         Assert.Equal([6, 18], modes.Select(m => m.Category).Order());
         Assert.DoesNotContain(modes, m => m.Category == GameVariantCategories.Firefight);
         Assert.Equal(_h.World.Matchmade().Count(g => g.Category == 6), modes.Single(m => m.Category == 6).Record.MatchesCompleted);
 
-        var ff = await s.GetModeRecordsAsync(new StatsFilter(StatsScope.Firefight));
+        var ff = await s.Mine.GetModeRecordsAsync(new StatsFilter(StatsScope.Firefight));
         Assert.Equal(GameVariantCategories.Firefight, Assert.Single(ff).Category);
     }
 
@@ -151,7 +193,7 @@ public sealed class HaloSessionTests : IDisposable
     {
         _h.Halo.Latency = TimeSpan.FromMilliseconds(30);
         var s = await _h.SignedInAsync();
-        await s.GetModeRecordsAsync(StatsFilter.Everything);   // 16 categories at once
+        await s.Mine.GetModeRecordsAsync(StatsFilter.Everything);   // 16 categories at once
         Assert.InRange(_h.Halo.MaxInFlight, 2, 8);
     }
 
@@ -159,11 +201,11 @@ public sealed class HaloSessionTests : IDisposable
     public async Task Only_ranked_playlists_get_a_csr()
     {
         var s = await _h.SignedInAsync();
-        var ranked = await s.GetRankedAsync();
+        var ranked = await s.Mine.GetRankedAsync();
         var arena = Assert.Single(ranked);
         Assert.Equal("Ranked Arena", arena.Name);
         Assert.Equal("Diamond 6", arena.Csr.Current.Display);
-        Assert.Same(ranked, await s.GetRankedAsync());
+        Assert.Same(ranked, await s.Mine.GetRankedAsync());
     }
 
     [Fact]
@@ -171,7 +213,7 @@ public sealed class HaloSessionTests : IDisposable
     {
         _h.World.RankedPlaylistIds.Add(HaloWorld.QuickPlay.AssetId);   // not one the app knows by name
         var s = await _h.SignedInAsync();
-        var ranked = await s.GetRankedAsync();
+        var ranked = await s.Mine.GetRankedAsync();
         Assert.Equal(["Quick Play", "Ranked Arena"], ranked.Select(r => r.Name).Order());
     }
 
@@ -181,7 +223,7 @@ public sealed class HaloSessionTests : IDisposable
         _h.World.RankedPlaylistIds.Add(HaloWorld.QuickPlay.AssetId);
         _h.Halo.Fail("/matches?");
         var s = await _h.SignedInAsync();
-        var ranked = await s.GetRankedAsync();
+        var ranked = await s.Mine.GetRankedAsync();
         Assert.Equal(HaloSession.UnnamedPlaylist, ranked.Single(r => r.PlaylistId == HaloWorld.QuickPlay.AssetId).Name);
     }
 
@@ -190,10 +232,10 @@ public sealed class HaloSessionTests : IDisposable
     {
         var s = await _h.SignedInAsync();
         var pvp = new StatsFilter(StatsScope.PvP);
-        await s.GetServiceRecordAsync(pvp);
-        await s.GetServiceRecordAsync(pvp);
+        await s.Mine.GetServiceRecordAsync(pvp);
+        await s.Mine.GetServiceRecordAsync(pvp);
         Assert.Equal(1, Requests("gameVariantCategory=42"));
-        await s.GetServiceRecordAsync(pvp, refresh: true);
+        await s.Mine.GetServiceRecordAsync(pvp, refresh: true);
         Assert.Equal(2, Requests("gameVariantCategory=42"));
     }
 
@@ -204,7 +246,7 @@ public sealed class HaloSessionTests : IDisposable
     {
         var s = await _h.SignedInAsync();
         var progress = new List<(int, int)>();
-        var recent = await s.GetRecentMatchesAsync(MatchHistoryType.All, 26, (d, t) => { lock (progress) progress.Add((d, t)); });
+        var recent = await s.Mine.GetRecentMatchesAsync(MatchHistoryType.All, 26, (d, t) => { lock (progress) progress.Add((d, t)); });
 
         Assert.Equal(26, recent.Count);
         Assert.Equal(2, Requests("/matches?"));   // 25, then 1
@@ -216,11 +258,11 @@ public sealed class HaloSessionTests : IDisposable
     public async Task History_is_kept_until_forgotten()
     {
         var s = await _h.SignedInAsync();
-        await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
-        await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
         Assert.Equal(1, Requests("/matches?"));
-        s.ForgetHistory();
-        await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        s.Mine.ForgetHistory();
+        await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
         Assert.Equal(2, Requests("/matches?"));
         Assert.Equal(10, Requests("/stats"));   // scoreboards came from the shared cache the second time
     }
@@ -231,7 +273,7 @@ public sealed class HaloSessionTests : IDisposable
         var gone = _h.World.Games[3].Id;
         _h.Halo.Fail($"/matches/{gone}/stats", HttpStatusCode.NotFound);
         var s = await _h.SignedInAsync();
-        var recent = await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        var recent = await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
         Assert.Equal(9, recent.Count);
         Assert.DoesNotContain(recent, m => m.Entry.MatchId == gone);
     }
@@ -250,11 +292,11 @@ public sealed class HaloSessionTests : IDisposable
     public async Task The_match_list_loads_and_fills_in()
     {
         var s = await _h.SignedInAsync();
-        await s.LoadMoreMatchesAsync();
-        var rows = s.Matches.Rows;
+        await s.Mine.LoadMoreMatchesAsync();
+        var rows = s.Mine.Matches.Rows;
         Assert.Equal(HaloWorld.MatchmadeCount, rows.Count);
-        Assert.False(s.Matches.HasMore);   // a short page means the end
-        Assert.False(s.Matches.Loading);
+        Assert.False(s.Mine.Matches.HasMore);   // a short page means the end
+        Assert.False(s.Mine.Matches.Loading);
 
         await WaitUntil(() => rows.All(r => r.Loaded));
         var first = rows[0];
@@ -270,12 +312,12 @@ public sealed class HaloSessionTests : IDisposable
     public async Task Switching_match_type_starts_a_new_list()
     {
         var s = await _h.SignedInAsync();
-        await s.LoadMoreMatchesAsync();
-        s.SetMatchType(MatchHistoryType.Custom);
-        Assert.Empty(s.Matches.Rows);
-        await s.LoadMoreMatchesAsync();
-        Assert.Equal(HaloWorld.CustomCount, s.Matches.Rows.Count);
-        Assert.All(s.Matches.Rows, r => Assert.Null(r.Entry.MatchInfo.Playlist));
+        await s.Mine.LoadMoreMatchesAsync();
+        s.Mine.SetMatchType(MatchHistoryType.Custom);
+        Assert.Empty(s.Mine.Matches.Rows);
+        await s.Mine.LoadMoreMatchesAsync();
+        Assert.Equal(HaloWorld.CustomCount, s.Mine.Matches.Rows.Count);
+        Assert.All(s.Mine.Matches.Rows, r => Assert.Null(r.Entry.MatchInfo.Playlist));
     }
 
     [Fact]
@@ -283,10 +325,10 @@ public sealed class HaloSessionTests : IDisposable
     {
         _h.Halo.Fail("/matches?", HttpStatusCode.BadGateway);
         var s = await _h.SignedInAsync();
-        await s.LoadMoreMatchesAsync();
-        Assert.StartsWith("502", s.Matches.Error);
-        Assert.Empty(s.Matches.Rows);
-        Assert.False(s.Matches.Loading);
+        await s.Mine.LoadMoreMatchesAsync();
+        Assert.StartsWith("502", s.Mine.Matches.Error);
+        Assert.Empty(s.Mine.Matches.Rows);
+        Assert.False(s.Mine.Matches.Loading);
     }
 
     [Fact]
@@ -313,8 +355,8 @@ public sealed class HaloSessionTests : IDisposable
         var custom = _h.World.Games.First(g => g.Type == MatchHistoryType.Custom).Id;
         var ff = _h.World.Games.First(g => g.IsPve).Id;
         var slayer = _h.World.Games[0].Id;
-        Assert.Null(await s.GetSkillAsync(custom));
-        var skills = await s.GetSkillsAsync([custom, ff, slayer, slayer]);
+        Assert.Null(await s.Mine.GetSkillAsync(custom));
+        var skills = await s.Mine.GetSkillsAsync([custom, ff, slayer, slayer]);
         Assert.Equal([slayer], skills.Keys);
         Assert.True(skills[slayer].RankRecap!.PostMatchCsr!.IsRanked);
     }

@@ -133,7 +133,7 @@ else if (!_loading && _error is null)
 
     private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
     private Task SetTypeAsync(MatchHistoryType t) { _type = t; return LoadAsync(); }
-    private Task RefreshAsync() { Session.ForgetHistory(); return LoadAsync(); }
+    private Task RefreshAsync() { Session.Mine.ForgetHistory(); return LoadAsync(); }
 
     private async Task LoadAsync()
     {
@@ -143,7 +143,7 @@ else if (!_loading && _error is null)
         _status = "Loading match history…";
         try
         {
-            var recent = await Session.GetRecentMatchesAsync(_type, _range, (done, total) =>
+            var recent = await Session.Mine.GetRecentMatchesAsync(_type, _range, (done, total) =>
             {
                 _status = $"Loading match {done} of {total}…";
                 _ = InvokeAsync(StateHasChanged);
@@ -181,7 +181,7 @@ else if (!_loading && _error is null)
             _status = "Loading skill data…";
             StateHasChanged();
 
-            var skills = await Session.GetSkillsAsync(points.Select(p => p.M.Entry.MatchId));
+            var skills = await Session.Mine.GetSkillsAsync(points.Select(p => p.M.Entry.MatchId));
             foreach (var p in points) p.Skill = skills.GetValueOrDefault(p.M.Entry.MatchId);
 
             _perfSeries =

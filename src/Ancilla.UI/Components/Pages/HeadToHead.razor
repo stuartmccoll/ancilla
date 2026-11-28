@@ -121,7 +121,7 @@ else
         }
         try
         {
-            var recent = await Session.GetRecentMatchesAsync(MatchHistoryType.All, Range, (done, total) =>
+            var recent = await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.All, Range, (done, total) =>
             {
                 _status = $"Loading match {done} of {total}…";
                 _ = InvokeAsync(StateHasChanged);

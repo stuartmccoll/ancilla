@@ -10,7 +10,7 @@
         <p>Lifetime matchmade stats.</p>
     </div>
     <div class="head-actions">
-        @if (Session.ServiceRecordFetchedAt is { } at && _sr is not null)
+        @if (Session.Mine.ServiceRecordFetchedAt is { } at && _sr is not null)
         {
             <span class="muted updated">Updated @at.ToString("HH:mm")</span>
         }
@@ -284,18 +284,18 @@ else if (_loading)
         _modes = null;
         try
         {
-            var sr = await Session.GetServiceRecordAsync(filter, refresh);
+            var sr = await Session.Mine.GetServiceRecordAsync(filter, refresh);
             if (version != _loadVersion) return;
             _sr = sr;
             _loading = false;   // the rest fills in behind the main figures
             StateHasChanged();
             var book = Session.GetMedalBookAsync();
-            var ranked = Session.GetRankedAsync();
+            var ranked = Session.Mine.GetRankedAsync();
             try { _book = await book; } catch (HttpRequestException) { _bookFailed = true; }
             StateHasChanged();
             _ranked = await ranked;
             StateHasChanged();
-            var modes = await Session.GetModeRecordsAsync(filter);
+            var modes = await Session.Mine.GetModeRecordsAsync(filter);
             if (version == _loadVersion) _modes = modes;
         }
         catch (Exception ex)

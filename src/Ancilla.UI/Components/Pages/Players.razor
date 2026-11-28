@@ -101,7 +101,7 @@
     protected override Task OnInitializedAsync() => LoadAsync();
 
     private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
-    private Task RefreshAsync() { Session.ForgetHistory(); return LoadAsync(); }
+    private Task RefreshAsync() { Session.Mine.ForgetHistory(); return LoadAsync(); }
 
     private static string Record(int wins, int games) => games == 0 ? "—" : $"{wins}–{games - wins}";
 
@@ -113,7 +113,7 @@
         _status = "Loading match history…";
         try
         {
-            var recent = await Session.GetRecentMatchesAsync(MatchHistoryType.All, _range, (done, total) =>
+            var recent = await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.All, _range, (done, total) =>
             {
                 _status = $"Loading match {done} of {total}…";
                 _ = InvokeAsync(StateHasChanged);

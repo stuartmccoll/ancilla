@@ -39,17 +39,17 @@ public sealed class ArchiveSessionTests : IDisposable
     {
         var h = NewHarness();
         var first = await h.SignedInAsync();
-        var before = await first.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 24);
+        var before = await first.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 24);
         Assert.Equal(HaloWorld.MatchmadeCount, before.Count);
 
         var calls = h.Halo.Requests.Count;
         var second = await RestartedAsync(h);
         var signInCalls = h.Halo.Requests.Count - calls;   // the profile and service tag, not matches
-        var after = await second.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 24);
+        var after = await second.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 24);
 
         Assert.Equal(before.Select(m => m.Entry.MatchId), after.Select(m => m.Entry.MatchId));
         Assert.Equal(before.Select(m => m.Stats.Players.Count), after.Select(m => m.Stats.Players.Count));
-        await second.BackgroundSync.OrCompleted();
+        await second.Mine.BackgroundSync.OrCompleted();
         Assert.Equal(HaloWorld.MatchmadeCount, Requests(h, "/stats"));   // every scoreboard was fetched once, in the first run
         Assert.Equal(calls + signInCalls + 1, h.Halo.Requests.Count);   // just the one background check for new matches
     }
@@ -59,15 +59,15 @@ public sealed class ArchiveSessionTests : IDisposable
     {
         var h = NewHarness();
         var first = await h.SignedInAsync();
-        var recent = await first.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 6);
+        var recent = await first.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 6);
         var ids = recent.Select(m => m.Entry.MatchId).ToList();
-        var skills = await first.GetSkillsAsync(ids);
+        var skills = await first.Mine.GetSkillsAsync(ids);
         await first.GetMapAsync(recent[0].Entry.MatchInfo.MapVariant);
         var skillCalls = Requests(h, "/skill");
         var ugcCalls = Requests(h, "/maps/");
 
         var second = await RestartedAsync(h);
-        var again = await second.GetSkillsAsync(ids);
+        var again = await second.Mine.GetSkillsAsync(ids);
         var map = await second.GetMapAsync(recent[0].Entry.MatchInfo.MapVariant);
 
         Assert.Equal(skills.Keys.Order(), again.Keys.Order());
@@ -84,22 +84,22 @@ public sealed class ArchiveSessionTests : IDisposable
         foreach (var g in newest) world.Games.Remove(g);
         var h = NewHarness(world);
         var first = await h.SignedInAsync();
-        await first.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        await first.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
 
         world.Games.AddRange(newest);   // three more games get played
 
         // A restarted app shows what it has straight away, and finds the new ones in the background.
         var second = await RestartedAsync(h);
-        var shown = await second.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        var shown = await second.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         Assert.DoesNotContain(shown, m => newest.Any(g => g.Id == m.Entry.MatchId));
-        await second.BackgroundSync.OrCompleted();
-        var later = await second.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await second.Mine.BackgroundSync.OrCompleted();
+        var later = await second.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         Assert.Equal(newest.OrderByDescending(g => g.Entry.MatchInfo.StartTime).Select(g => g.Id), later.Take(3).Select(m => m.Entry.MatchId));
 
         // Refreshing waits for them instead.
         var third = await RestartedAsync(h);
-        third.ForgetHistory();
-        var refreshed = await third.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        third.Mine.ForgetHistory();
+        var refreshed = await third.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         Assert.Equal(later.Select(m => m.Entry.MatchId), refreshed.Select(m => m.Entry.MatchId));
     }
 
@@ -108,7 +108,7 @@ public sealed class ArchiveSessionTests : IDisposable
     {
         var h = NewHarness(new HaloWorld(matchmade: 230));
         var s = await h.SignedInAsync();
-        await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 25);
+        await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 25);
         Assert.True(s.ArchiveSummary().Matches < 100);
 
         var messages = new List<string>();
@@ -124,7 +124,7 @@ public sealed class ArchiveSessionTests : IDisposable
 
         // Everything is now readable with no API calls at all, and a second backfill has nothing to fetch.
         var calls = h.Halo.Requests.Count;
-        var all = await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, HaloSession.AllStored);
+        var all = await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, HaloSession.AllStored);
         Assert.Equal(230, all.Count);
         var again = await s.BackfillAsync();
         Assert.Equal(0, again.Added);
@@ -145,7 +145,7 @@ public sealed class ArchiveSessionTests : IDisposable
         await s.BackfillAsync();
 
         var restarted = await RestartedAsync(h);
-        var all = await restarted.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, HaloSession.AllStored);
+        var all = await restarted.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, HaloSession.AllStored);
         Assert.Equal(60, all.Count);
         Assert.Equal(h.World.Matchmade().Count(g => g.IsPve), all.Count(m => m.IsPve(restarted.Xuid)));
         Assert.Equal(h.World.Matchmade().Count(g => !g.IsPve), all.Count(m => !m.IsPve(restarted.Xuid)));
@@ -156,7 +156,7 @@ public sealed class ArchiveSessionTests : IDisposable
     {
         var h = NewHarness(new HaloWorld(matchmade: 120));
         var s = await h.SignedInAsync();
-        var first = await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, HaloSession.AllStored);
+        var first = await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, HaloSession.AllStored);
         Assert.Equal(25, first.Count);   // one page to get started, not all 120
         Assert.Equal(1, Requests(h, "/matches?"));
     }
@@ -168,7 +168,7 @@ public sealed class ArchiveSessionTests : IDisposable
         var refusals = 2;
         h.Halo.Fail(u => u.AbsolutePath.EndsWith("/stats") && Interlocked.Decrement(ref refusals) >= 0, HttpStatusCode.TooManyRequests);
         var s = await h.SignedInAsync();
-        var recent = await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 3);
+        var recent = await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 3);
 
         Assert.Equal(3, recent.Count);
         Assert.True(Requests(h, "/stats") >= 5);   // 3 matches and 2 refusals
@@ -180,7 +180,7 @@ public sealed class ArchiveSessionTests : IDisposable
         var h = NewHarness();
         h.Halo.Fail("/matches?", HttpStatusCode.TooManyRequests);
         var s = await h.SignedInAsync();
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 3));
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 3));
         Assert.Equal(HttpStatusCode.TooManyRequests, ex.StatusCode);
         Assert.Equal(4, Requests(h, "/matches?"));
     }
@@ -201,8 +201,8 @@ public sealed class ArchiveSessionTests : IDisposable
     {
         var h = NewHarness();
         var s = await h.SignedInAsync();
-        await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 8);
-        foreach (var m in await s.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 8))
+        await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 8);
+        foreach (var m in await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 8))
         {
             await s.GetMapAsync(m.Entry.MatchInfo.MapVariant);
             await s.GetModeAsync(m.Entry.MatchInfo.UgcGameVariant);

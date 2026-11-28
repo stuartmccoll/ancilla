@@ -214,7 +214,7 @@ else if (_error is null)
         _error = null;
         try
         {
-            var sr = await Session.GetServiceRecordAsync(_filter);
+            var sr = await Session.Mine.GetServiceRecordAsync(_filter);
             if (version != _loadVersion) return;
             _sr = sr;
             _earned = sr.CoreStats.Medals.GroupBy(m => m.NameId).ToDictionary(g => g.Key, g => g.Sum(m => m.Count));

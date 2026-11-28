@@ -213,7 +213,7 @@ else
         }
         try
         {
-            var skill = Session.GetSkillAsync(MatchId);
+            var skill = Session.Mine.GetSkillAsync(MatchId);
             var book = Session.GetMedalBookAsync();
             _match = await Session.GetMatchAsync(MatchId);
             var info = _match.MatchInfo;

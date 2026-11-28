@@ -77,6 +77,9 @@ real API still returns what the fake does. Say so rather than claiming a page wo
   can reference it and it builds and tests on Linux. Its static files are served at `_content/Ancilla.UI/`.
   - `Services/HaloSession.cs`: the signed-in client and the player's data, and the only thing pages
     should call for Halo data. Scoped per circuit on the web host, a singleton in the desktop app.
+    A player's service records, history, matches list and skill results are a `PlayerData`, from
+    `Session.Player(xuid)` (anyone) or `Session.Mine` (the signed-in player). Progress, snapshots,
+    backfill and export stay on the session: they're yours only.
   - `Services/AssetCache.cs`: token-gated CMS images, held in memory and served at `assets/{key}`
     (an endpoint on the web host, `AssetFileProvider` in the desktop app).
   - `Services/AncillaServices.cs`: `AddAncilla`, the registrations both hosts share.
@@ -126,7 +129,7 @@ real API still returns what the fake does. Say so rather than claiming a page wo
   implementation in each host.
 - Shared caches (`HaloCache`, `AssetCache`) are singletons used by every session. Only put data
   in them that is the same for every user and never changes: finished matches, versioned UGC,
-  medal metadata. Keep per-player data in `HaloSession`, or key it by XUID.
+  medal metadata. Keep per-player data in `PlayerData` (through `HaloSession`), or key it by XUID.
 - Throttle parallel API calls through `HaloSession._throttle` (8 at a time).
 - Catch `HttpRequestException` for optional data (gamertags, skill, UGC) and degrade quietly.
   Don't let one failed request break a page.
