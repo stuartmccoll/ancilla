@@ -32,8 +32,9 @@ tests/               unit, component and browser tests on synthetic data (dotnet
 Download `Ancilla-<version>-win-x64-setup.exe` from [GitHub Releases](https://github.com/stuartmccoll/ancilla/releases)
 and open it. It needs Windows 10 (version 1809) or later, 64-bit, and nothing else: .NET and the Windows
 App SDK runtime come with it. It installs for the current user only, in `%LOCALAPPDATA%\Programs\Ancilla`,
-so it doesn't ask for admin rights, and adds Ancilla to the Start menu. To upgrade, run a newer
-installer. To remove it, use **Settings > Apps > Installed apps**. Your archive, film cache, logs and
+so it doesn't ask for admin rights, and adds Ancilla to the Start menu. Ancilla looks for a new
+version when it starts (see [Updates](#updates)); to upgrade, run the newer installer over the old one.
+To remove it, use **Settings > Apps > Installed apps**. Your archive, film cache, logs and
 kept sign-in stay where they are (the About page says where).
 
 The installer isn't signed yet, so the first time you open it, Microsoft Defender SmartScreen may show
@@ -233,7 +234,9 @@ Home · Progress · Stats › Service record, Medals · Matches › History, Tre
   (what's stored), **Load older matches** to backfill your whole history, **Export as CSV / JSON**
   (one row per match, with no other players' names or IDs); the Theater film cache with its size limit
   (pick 512 MB to 10 GB) and **Clear films**; sign-in (**Stay signed in** and **Sign out and forget
-  this sign-in** in the desktop app); and the theme, which the user menu can also change.
+  this sign-in** in the desktop app); updates (desktop app: this version, when it last checked,
+  **Check now**, and switches for the check and for pre-releases); and the theme, which the user menu
+  can also change.
 - **Diagnostics**: app version, operating system, the 10 most recent errors from the log files (each
   expands to its stack trace), how each Halo service has been answering (calls, errors, last status and
   time), cache sizes (shared data, images, snapshots, films, logs) and how many requests are running or
@@ -294,9 +297,15 @@ To add a theme (e.g. Xbox 360):
   where it is. The `Snapshots` setting still points at it.
 - The film cache is trimmed to 2 GB, oldest films first, whenever a film is downloaded. Pick another
   limit in Settings, or set `FilmCacheLimitMb` to change the default. Settings can clear it.
-- Choices made in Settings (so far the film cache limit) are kept in `settings.json` in the same
-  folder, written only once something is changed. Set the `Settings` setting to keep it elsewhere.
-- **Settings > Delete everything** deletes the archive (and its SQLite side files), films, logs,
+- Before a migration changes the archive, it's copied to `archive.db.v<N>.bak` next to it (N is the
+  schema version it was at), with SQLite's backup API so the copy is consistent. Only the newest
+  backup is kept. If the copy can't be made, the upgrade doesn't run and the archive isn't touched.
+  To go back to an earlier release, rename the backup to `archive.db`.
+- Choices made in Settings (the film cache limit, and whether to check for updates and include
+  pre-releases) are kept in `settings.json` in the same folder, with when updates were last checked
+  and what was found. It's written only once something is changed or a check has run. Set the
+  `Settings` setting to keep it elsewhere.
+- **Settings > Delete everything** deletes the archive (and its SQLite side files and backup), films, logs,
   `settings.json`, the old `snapshots.json`, the saved theme and, in the desktop app, the kept sign-in
   and its "Stay signed in" setting, then the `Ancilla` folder if nothing else is in it. Files you've
   moved elsewhere with the settings above are deleted too, but their folders are left alone.
@@ -467,6 +476,25 @@ git tag v1.0.0; git push origin v1.0.0                                    # rele
 Building locally needs the MAUI workload and Inno Setup 6 (`winget install JRSoftware.InnoSetup`). Run
 the workflow by hand (Actions > Release > Run workflow) to build the installer without releasing it:
 it's kept as the run's artifact. The installer isn't code signed yet.
+
+### Updates
+
+When the desktop app starts, it reads the list of releases from the public GitHub Releases API
+(`https://api.github.com/repos/stuartmccoll/ancilla/releases`), at most once a day (`AppUpdates`,
+`ReleaseFeed`). The request has no token or cookie, only a generic `Ancilla` User-Agent, and nothing
+about you. If there's a newer version, a banner offers it with its release notes and a link to its
+release page; nothing is downloaded or installed without you. **Not now** hides the banner until a
+newer release. Pre-releases are only offered with **Settings > Updates > Include pre-releases**
+on, and the check can be turned off there too. A check that fails (offline, or GitHub's limit of 60
+unauthenticated requests an hour) is written to the log and tried again on the next start.
+
+Only a released build checks: the version comes from the tag (`installer/build.ps1` passes it), and a
+local build is `0.0.0-dev`, which never does. The web dev host never checks.
+
+The first launch after an upgrade runs any new archive migrations, after backing the archive up
+(see [Data, caching and snapshots](#data-caching-and-snapshots)). `ArchiveTests` builds an archive at
+every earlier schema version, upgrades it and checks the data is intact, and fails if a released
+migration is edited.
 
 ## Disclaimer
 

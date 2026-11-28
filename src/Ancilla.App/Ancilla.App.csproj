@@ -20,7 +20,8 @@
 
     <ApplicationTitle>Ancilla</ApplicationTitle>
     <ApplicationId>app.ancilla.desktop</ApplicationId>
-    <!-- Releases set these from the tag (installer/build.ps1). -->
+    <!-- Releases set these from the tag (installer/build.ps1). A local build is 0.0.0-dev, which never looks for updates. -->
+    <Version>0.0.0-dev</Version>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
 

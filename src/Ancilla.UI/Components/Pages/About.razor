@@ -124,7 +124,8 @@
                 </li>
                 <li>
                     <strong>Your settings</strong>, such as the film cache limit, are kept in a small file at
-                    <code class="path">@Settings.DisplayPath</code>, written only once you change one.
+                    <code class="path">@Settings.DisplayPath</code>, written only once you change one or updates have
+                    been checked (it notes when, and what was found).
                 </li>
                 <li>
                     <strong>Seeing and deleting it all:</strong> <a href="settings">Settings</a> lists everything above
@@ -142,6 +143,13 @@
                 <li>
                     <strong>Things the app loads directly from the internet:</strong> map thumbnails (from Halo's content servers),
                     gamerpics (from Xbox's image servers) and the Halo and XBOX themes' fonts (from Google Fonts).
+                </li>
+                <li>
+                    <strong>Updates:</strong> when the desktop app starts, it asks GitHub for the list of Ancilla's releases,
+                    at most once a day. The request carries no token and nothing about you. If there's a newer version, a
+                    banner says so and links to its page on GitHub; nothing is downloaded or installed unless you do it.
+                    You can turn the check off in <a href="settings">Settings</a>. Before a new version changes the
+                    archive's format, it keeps a copy of the archive next to it, which Delete everything removes too.
                 </li>
             </ul>
         </section>

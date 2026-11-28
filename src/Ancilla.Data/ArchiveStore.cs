@@ -330,9 +330,51 @@ public sealed class ArchiveStore : IDisposable
         }
     }
 
-    /// <summary>The archive file and the SQLite side files next to it that exist now.</summary>
+    /// <summary>The archive file, the SQLite side files next to it and its backup, those that exist now.</summary>
     public IEnumerable<string> Files =>
-        new[] { _path, _path + "-wal", _path + "-shm", _path + "-journal" }.Where(File.Exists);
+        new[] { _path, _path + "-wal", _path + "-shm", _path + "-journal" }.Where(File.Exists).Concat(Backups);
+
+    /// <summary>
+    /// The copy made before the last schema upgrade, named after the version it was copied at
+    /// (<c>archive.db.v2.bak</c>). Only the newest is kept. It's an ordinary SQLite file, so an
+    /// earlier version of Ancilla can open it if you rename it back.
+    /// </summary>
+    public IEnumerable<string> Backups
+    {
+        get
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(_path))!;
+            if (!Directory.Exists(dir)) return [];
+            var name = Path.GetFileName(_path);
+            return Directory.EnumerateFiles(dir, name + ".v*.bak")
+                .Where(f => int.TryParse(Path.GetFileName(f)[(name.Length + 2)..^4], NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                .ToList();
+        }
+    }
+
+    private string BackupPath(int version) => $"{_path}.v{version}.bak";
+
+    /// <summary>
+    /// Copies the archive as it is before a migration changes it, through SQLite's backup API, so
+    /// the copy is consistent and includes what's still in the WAL file. Written to a temporary name
+    /// first, so a copy cut short is never taken for a good one; then older backups are removed. If
+    /// the copy can't be made, the exception stops the upgrade and the archive is left untouched.
+    /// </summary>
+    private void BackUp(SqliteConnection source, int version)
+    {
+        var target = BackupPath(version);
+        var partial = target + ".partial";
+        if (File.Exists(partial)) File.Delete(partial);
+        var builder = new SqliteConnectionStringBuilder { DataSource = partial, Pooling = false };
+        using (var copy = new SqliteConnection(builder.ToString()))
+        {
+            copy.Open();
+            source.BackupDatabase(copy);
+        }
+        File.Move(partial, target, overwrite: true);
+        foreach (var old in Backups.Where(f => !string.Equals(Path.GetFullPath(f), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)))
+            File.Delete(old);
+    }
 
     // ---- Plumbing -----------------------------------------------------------------------
 
@@ -349,6 +391,8 @@ public sealed class ArchiveStore : IDisposable
                     using var setup = new SqliteConnection(_connectionString);
                     setup.Open();
                     Exec(setup, "PRAGMA journal_mode = WAL");
+                    var version = ArchiveSchema.VersionOf(setup);
+                    if (version is > 0 && version < ArchiveSchema.Latest) BackUp(setup, version);
                     ArchiveSchema.Upgrade(setup);
                     _ready = true;
                 }

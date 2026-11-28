@@ -17,6 +17,7 @@ builder.Services.AddScoped<IFileExport, BrowserFileExport>();
 builder.Services.AddScoped<IClipboardWriter, BrowserClipboard>();
 builder.Services.AddSingleton<IFolderOpener, NoFolderOpener>();
 builder.Services.AddSingleton<IWaypointSignIn, NoWaypointSignIn>();
+builder.Services.AddSingleton<IInstalledRelease, NoInstalledRelease>();
 
 var app = builder.Build();
 

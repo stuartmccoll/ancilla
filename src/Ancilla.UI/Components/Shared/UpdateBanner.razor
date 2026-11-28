@@ -1,0 +1,35 @@
+@implements IDisposable
+@inject AppUpdates Updates
+
+@* Shown by the layout on every page, signed in or not, until it's dismissed. Nothing is downloaded from here:
+   the link opens the release's page on GitHub, where the installer and its checksums are. *@
+@if (Updates.Offered is { } release)
+{
+    <aside class="update" aria-labelledby="update-h">
+        <div class="update-inner">
+            <p id="update-h" class="update-text">
+                <strong>Ancilla @release.Version is available.</strong>
+                You have @Updates.Installed.
+            </p>
+            <div class="update-actions">
+                <a href="@release.Page" target="_blank" rel="noopener noreferrer">Download from GitHub</a>
+                <button class="secondary" @onclick="() => Updates.Dismiss(release)">Not now</button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(release.Notes))
+            {
+                <details class="update-notes">
+                    <summary>What's new in @release.Name</summary>
+                    <div class="notes">@release.Notes</div>
+                </details>
+            }
+        </div>
+    </aside>
+}
+
+@code {
+    protected override void OnInitialized() => Updates.Changed += OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Updates.Changed -= OnChanged;
+}

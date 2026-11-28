@@ -35,13 +35,14 @@ public sealed class LocalData(ArchiveStore archive, SnapshotStore snapshots, Fil
         var items = new List<StoredItem>
         {
             new("Match archive", archive.DisplayPath, Size(archive.Files),
-                "Your matches, their scoreboards, skill results, names of maps and modes, and progress snapshots."),
+                "Your matches, their scoreboards, skill results, names of maps and modes, and progress snapshots. " +
+                "Before an update changes its format, a copy is kept next to it."),
             new("Theater films", films.DisplayRoot, films.TotalBytes(),
                 "Films downloaded for match timelines. Each holds everyone in the match's gamertag."),
             new("Log files", log.DisplayFolder, log.SizeBytes(),
                 "What the app did, with tokens, IDs, gamertags and paths taken out. Kept for a week."),
             new("Settings", settings.DisplayPath, Size([settings.FilePath]),
-                "Choices made on this page, such as the film cache limit."),
+                "Choices made on this page, such as the film cache limit, and when updates were last checked."),
         };
         if (File.Exists(snapshots.FilePath))
             items.Add(new("Old snapshots file", snapshots.DisplayPath, Size([snapshots.FilePath]),
@@ -65,6 +66,8 @@ public sealed class LocalData(ArchiveStore archive, SnapshotStore snapshots, Fil
                 Theme = themeId,
                 FilmCacheLimitMb = (int)(session.FilmLimitBytes >> 20),
                 StaySignedIn = waypoint.IsAvailable ? waypoint.StaySignedIn : (bool?)null,
+                CheckForUpdates = settings.CheckForUpdates,
+                PreReleases = settings.PreReleases,
             },
             ProgressSnapshots = await session.Snapshots.LoadAsync(),
             Matches = session.ExportRows(),

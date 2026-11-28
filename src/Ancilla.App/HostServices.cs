@@ -61,3 +61,19 @@ public sealed class DownloadsFileExport : IFileExport
         return SnapshotStore.HomeRelative(path);
     }
 }
+
+/// <summary>
+/// The version installer/build.ps1 stamped on the app. A local build's is 0.0.0-dev, which isn't a
+/// release, so it doesn't look for updates.
+/// </summary>
+public sealed class InstalledRelease : IInstalledRelease
+{
+    public AppVersion? Version { get; } = Read();
+
+    private static AppVersion? Read()
+    {
+        var text = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(InstalledRelease).Assembly)?.InformationalVersion;
+        return AppVersion.ParseOrNull(text) is { } v && !(v is { Major: 0, Minor: 0, Patch: 0 }) ? v : null;
+    }
+}
