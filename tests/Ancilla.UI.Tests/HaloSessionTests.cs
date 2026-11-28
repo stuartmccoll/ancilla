@@ -106,6 +106,70 @@ public sealed class HaloSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Another_players_history_stays_in_memory()
+    {
+        var s = await _h.SignedInAsync();
+        var kat = s.Player(Kat.Xuid);
+        Assert.False(kat.IsMine);
+        Assert.True(s.Mine.IsMine);
+
+        var theirs = await kat.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        Assert.Equal(10, theirs.Count);
+        await kat.GetSkillsAsync(theirs.Select(m => m.Entry.MatchId));
+        Assert.Equal(0, _h.Archive.CountHistory(Kat.Xuid, MatchHistoryType.Matchmaking));
+        Assert.All(theirs, m => Assert.False(_h.Archive.HasMatch(m.Entry.MatchId)));
+        Assert.All(theirs, m => Assert.False(_h.Archive.TryGetSkill(Kat.Xuid, m.Entry.MatchId, out _)));
+
+        // Asked again this session, it comes from memory, not the API.
+        var before = Requests($"xuid({Kat.Xuid})/matches");
+        Assert.Equal(10, (await kat.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10)).Count);
+        Assert.Equal(before, Requests($"xuid({Kat.Xuid})/matches"));
+
+        // The same matches in your own history are kept, though they're already in memory.
+        var mine = await s.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        Assert.All(mine, m => Assert.True(_h.Archive.HasMatch(m.Entry.MatchId)));
+
+        // Signing in again forgets it.
+        await s.SignOutAsync();
+        await s.SignInAsync(Token);
+        await s.Player(Kat.Xuid).GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 10);
+        Assert.True(Requests($"xuid({Kat.Xuid})/matches") > before);
+    }
+
+    [Fact]
+    public async Task Only_the_most_recently_viewed_players_are_kept()
+    {
+        var s = await _h.SignedInAsync();
+        var first = s.Player(Xuid(2000));
+        var second = s.Player(Xuid(2001));
+        var mine = s.Mine;
+        for (var n = 2; n < HaloSession.KeptPlayers; n++) s.Player(Xuid(2000 + n));   // ten others in all
+        Assert.Same(first, s.Player(Xuid(2000)));   // still kept, and now the most recent
+
+        s.Player(Xuid(3000));   // an eleventh: the least recently viewed (2001) goes
+        Assert.Same(first, s.Player(Xuid(2000)));
+        Assert.NotSame(second, s.Player(Xuid(2001)));
+        Assert.Same(mine, s.Mine);   // you're never dropped, however many others are viewed
+
+        for (var n = 0; n < 3 * HaloSession.KeptPlayers; n++) s.Player(Xuid(4000 + n));
+        Assert.Same(mine, s.Mine);
+    }
+
+    [Fact]
+    public async Task A_dropped_player_is_fetched_afresh()
+    {
+        var s = await _h.SignedInAsync();
+        var kat = s.Player(Kat.Xuid);
+        await kat.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        var asked = Requests($"xuid({Kat.Xuid})/matches");
+        for (var n = 0; n < HaloSession.KeptPlayers; n++) s.Player(Xuid(2000 + n));
+
+        Assert.NotSame(kat, s.Player(Kat.Xuid));
+        await s.Player(Kat.Xuid).GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        Assert.True(Requests($"xuid({Kat.Xuid})/matches") > asked);
+    }
+
+    [Fact]
     public async Task A_malformed_xuid_is_refused()
     {
         var s = await _h.SignedInAsync();

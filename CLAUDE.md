@@ -79,7 +79,8 @@ real API still returns what the fake does. Say so rather than claiming a page wo
     should call for Halo data. Scoped per circuit on the web host, a singleton in the desktop app.
     A player's service records, history, matches list and skill results are a `PlayerData`, from
     `Session.Player(xuid)` (anyone) or `Session.Mine` (the signed-in player). Progress, snapshots,
-    backfill and export stay on the session: they're yours only.
+    backfill and export stay on the session: they're yours only. Only your history, skill results and
+    scoreboards go into the archive; another player's stay in memory (`MemoryHistory`) until sign-out.
   - `Services/AssetCache.cs`: token-gated CMS images, held in memory and served at `assets/{key}`
     (an endpoint on the web host, `AssetFileProvider` in the desktop app).
   - `Services/AncillaServices.cs`: `AddAncilla`, the registrations both hosts share.

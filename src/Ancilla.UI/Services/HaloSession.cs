@@ -69,7 +69,12 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     private const int MaxParallel = 8;
     private readonly SemaphoreSlim _throttle = new(MaxParallel);
     private int _waiting;
-    private readonly ConcurrentDictionary<string, PlayerData> _players = new();
+    // Players looked at this session, the signed-in one included, with when each was last asked for.
+    private readonly Dictionary<string, (PlayerData Data, long Used)> _players = [];
+    private readonly Lock _playersGate = new();
+    private long _playerTick;
+    /// <summary>How many other players' data is kept; past that, the least recently viewed is dropped.</summary>
+    public const int KeptPlayers = 10;
     private HaloWaypointClient? _client;
     private ISpartanTokenSource? _source;
     public const string UnnamedPlaylist = "Ranked playlist";
@@ -138,21 +143,36 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     public string Xuid => Me?.Xuid ?? throw new InvalidOperationException("Not signed in.");
 
     /// <summary>
-    /// A player's data, the signed-in player's or anyone else's, kept until sign-out.
+    /// A player's data, the signed-in player's or anyone else's, kept until sign-out. Only the
+    /// <see cref="KeptPlayers"/> most recently viewed other players are kept, so viewing lots of
+    /// players doesn't keep growing memory; one dropped is fetched afresh when viewed again.
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="xuid"/> isn't an XUID.</exception>
     public PlayerData Player(string xuid)
     {
         HaloIds.RequireXuid(xuid);
-        if (!IsSignedIn) throw new InvalidOperationException("Not signed in.");
-        return _players.GetOrAdd(xuid, x => new PlayerData(this, archive, x));
+        var me = Xuid;
+        lock (_playersGate)
+        {
+            var data = _players.TryGetValue(xuid, out var kept) ? kept.Data : new PlayerData(this, archive, xuid, isMine: xuid == me);
+            _players[xuid] = (data, ++_playerTick);
+            if (_players.Count - (_players.ContainsKey(me) ? 1 : 0) > KeptPlayers)
+            {
+                var oldest = _players.Where(p => p.Key != me).MinBy(p => p.Value.Used).Key;
+                _players.Remove(oldest);
+            }
+            return data;
+        }
     }
 
     /// <summary>The signed-in player's data.</summary>
     public PlayerData Mine => Player(Xuid);
 
     /// <summary>Every player's most recent background check for new matches, for erasing to wait on.</summary>
-    internal IReadOnlyList<Task> BackgroundSyncs => [.. _players.Values.Select(p => p.BackgroundSync).OfType<Task>()];
+    internal IReadOnlyList<Task> BackgroundSyncs
+    {
+        get { lock (_playersGate) return [.. _players.Values.Select(p => p.Data.BackgroundSync).OfType<Task>()]; }
+    }
 
     // ---- Sign-in -------------------------------------------------------------------
 
@@ -278,7 +298,7 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         Method = null;
         Expired = false;
         Report = null;
-        _players.Clear();
+        lock (_playersGate) _players.Clear();
     }
 
     // ---- Backfill (the signed-in player's whole history) ------------------------------
@@ -443,16 +463,24 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     // ---- Shared, immutable data (cached for everyone) ---------------------------------
 
     /// <summary>A scoreboard: from memory, else the archive, else the API (and then kept in both).</summary>
-    public Task<MatchStats> GetMatchAsync(string matchId)
+    public Task<MatchStats> GetMatchAsync(string matchId) => GetMatchAsync(matchId, keep: true);
+
+    /// <summary>
+    /// A scoreboard, from memory, else the archive, else the API. It goes into the archive only when
+    /// <paramref name="keep"/> is true: another player's history shouldn't leave a record on disk.
+    /// </summary>
+    internal async Task<MatchStats> GetMatchAsync(string matchId, bool keep)
     {
         var client = Client;
-        return cache.GetOrAddAsync($"match:{matchId}", async () =>
+        var archived = false;
+        var match = await cache.GetOrAddAsync($"match:{matchId}", async () =>
         {
-            if (archive.GetMatch(matchId) is { } stored) return stored;
-            var match = await Retry.RunAsync(() => client.GetMatchStatsAsync(matchId));
-            archive.PutMatch(match);
-            return match;
+            if (archive.GetMatch(matchId) is { } stored) { archived = true; return stored; }
+            return await Retry.RunAsync(() => client.GetMatchStatsAsync(matchId));
         });
+        // It may have come from memory, fetched for someone else's history, so check before keeping it.
+        if (keep && !archived && !archive.HasMatch(matchId)) archive.PutMatch(match);
+        return match;
     }
 
     public Task<UgcAsset?> GetMapAsync(AssetRef? a) => GetUgcAsync("map", a, Client.GetMapAsync);

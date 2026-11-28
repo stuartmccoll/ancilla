@@ -7,12 +7,14 @@ namespace Ancilla.UI.Services;
 /// One player's data for this session: their service records, ranked CSR, match history and skill
 /// results. <see cref="HaloSession.Player"/> hands out one per XUID, the signed-in player's included
 /// (<see cref="HaloSession.Mine"/>), so the same pages can show anyone. It lives until sign-out.
-/// Everything it fetches goes through the session's client and throttle.
+/// Everything it fetches goes through the session's client and throttle. Only the signed-in player's
+/// history, skill results and scoreboards go into the archive; anyone else's stay in memory.
 /// </summary>
 public sealed class PlayerData
 {
     private readonly HaloSession _session;
     private readonly ArchiveStore _archive;
+    private readonly IPlayerHistory _history;
     private readonly SemaphoreSlim _historyLock = new(1);
     // History lists come from the archive. _fresh: lists already checked for new matches this session.
     // _refresh: lists the user asked to re-check (see ForgetHistory).
@@ -24,14 +26,22 @@ public sealed class PlayerData
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int?, bool?), Task<ServiceRecord>> _filteredRecords = new();
     private Task<IReadOnlyList<RankedPlaylist>>? _ranked;
 
-    internal PlayerData(HaloSession session, ArchiveStore archive, string xuid)
+    internal PlayerData(HaloSession session, ArchiveStore archive, string xuid, bool isMine)
     {
         _session = session;
         _archive = archive;
         Xuid = xuid;
+        IsMine = isMine;
+        _history = isMine ? new ArchivedHistory(archive, xuid) : new MemoryHistory();
     }
 
     public string Xuid { get; }
+
+    /// <summary>Whether this is the signed-in player, whose data is kept in the archive.</summary>
+    public bool IsMine { get; }
+
+    /// <summary>A scoreboard, kept in the archive only when it's from the signed-in player's history.</summary>
+    private Task<MatchStats> GetMatchAsync(string matchId) => _session.GetMatchAsync(matchId, keep: IsMine);
 
     /// <summary>When the service record was last fetched.</summary>
     public DateTimeOffset? ServiceRecordFetchedAt { get; private set; }
@@ -174,7 +184,7 @@ public sealed class PlayerData
         var done = 0;
         var results = await Task.WhenAll(entries.Select(e => _session.ThrottledAsync(async () =>
         {
-            try { return new RecentMatch(e, await _session.GetMatchAsync(e.MatchId)); }
+            try { return new RecentMatch(e, await GetMatchAsync(e.MatchId)); }
             catch (HttpRequestException) { return null; }
             finally { progress?.Invoke(Interlocked.Increment(ref done), entries.Count); }
         })));
@@ -207,14 +217,14 @@ public sealed class PlayerData
         await _historyLock.WaitAsync(ct);   // two pages loading at once mustn't interleave pages
         try
         {
-            var stored = _archive.CountHistory(xuid, type);
+            var stored = _history.Count(type);
             bool check, mustWait = false;
             lock (_gate)
             {
                 check = _fresh.Add(type);
                 if (check)
                 {
-                    mustWait = _refresh.Remove(type) || stored == 0 || (!storedOnly && stored < count && !_archive.IsComplete(xuid, type));
+                    mustWait = _refresh.Remove(type) || stored == 0 || (!storedOnly && stored < count && !_history.IsComplete(type));
                 }
             }
             if (check)
@@ -222,16 +232,16 @@ public sealed class PlayerData
                 if (mustWait) await SyncNewAsync(client, type, storedOnly ? PageSize : count, ct);
                 else BackgroundSync = Task.Run(() => SyncInBackgroundAsync(client, type), CancellationToken.None);
             }
-            while (!storedOnly && !_archive.IsComplete(xuid, type) && (stored = _archive.CountHistory(xuid, type)) < count)
+            while (!storedOnly && !_history.IsComplete(type) && (stored = _history.Count(type)) < count)
             {
                 ct.ThrowIfCancellationRequested();
                 var page = await _session.Retry.RunAsync(() => client.GetMatchHistoryAsync(xuid, stored, PageSize, type, ct), ct);
-                _archive.PutHistory(xuid, type, page.Results);
-                if (page.ResultCount < PageSize) _archive.SetComplete(xuid, type, true);
-                progress?.Invoke(_archive.CountHistory(xuid, type));
+                _history.Put(type, page.Results);
+                if (page.ResultCount < PageSize) _history.SetComplete(type);
+                progress?.Invoke(_history.Count(type));
                 if (page.ResultCount == 0) break;
             }
-            return _archive.GetHistory(xuid, type, count).ToList();
+            return _history.Get(type, count).ToList();
         }
         finally
         {
@@ -246,15 +256,15 @@ public sealed class PlayerData
     private async Task SyncNewAsync(HaloWaypointClient client, MatchHistoryType type, int limit, CancellationToken ct)
     {
         var xuid = Xuid;
-        var wasEmpty = _archive.CountHistory(xuid, type) == 0;
+        var wasEmpty = _history.Count(type) == 0;
         var fetched = 0;
         for (var start = 0; ; start += PageSize)
         {
             var page = await _session.Retry.RunAsync(() => client.GetMatchHistoryAsync(xuid, start, PageSize, type, ct), ct);
-            var known = page.Results.Any(e => _archive.HasHistory(xuid, type, e.MatchId));
-            _archive.PutHistory(xuid, type, page.Results);
+            var known = page.Results.Any(e => _history.Has(type, e.MatchId));
+            _history.Put(type, page.Results);
             fetched += page.Results.Count;
-            if (page.ResultCount < PageSize) { _archive.SetComplete(xuid, type, true); return; }
+            if (page.ResultCount < PageSize) { _history.SetComplete(type); return; }
             if (known || (wasEmpty && fetched >= limit)) return;
         }
     }
@@ -269,10 +279,10 @@ public sealed class PlayerData
 
             // Scoreboards for what turned up, so the next load has them. The newest few are enough: older
             // gaps are what Backfill is for.
-            var missing = _archive.GetHistory(Xuid, type, 50).Where(e => !_archive.HasMatch(e.MatchId)).ToList();
+            var missing = _history.Get(type, 50).Where(e => !_archive.HasMatch(e.MatchId)).ToList();
             await Task.WhenAll(missing.Select(e => _session.ThrottledAsync(async () =>
             {
-                try { await _session.GetMatchAsync(e.MatchId); }
+                try { await GetMatchAsync(e.MatchId); }
                 catch (Exception) { /* fetched when it's asked for */ }
                 return 0;
             })));
@@ -292,7 +302,7 @@ public sealed class PlayerData
             var client = Client;
             return await _session.Cache.GetOrAddAsync($"skill:{matchId}:{xuid}", async () =>
             {
-                if (_archive.TryGetSkill(xuid, matchId, out var stored)) return stored;   // null: known to have none
+                if (_history.TryGetSkill(matchId, out var stored)) return stored;   // null: known to have none
                 MatchSkill? skill;
                 try
                 {
@@ -303,7 +313,7 @@ public sealed class PlayerData
                 // Matches without a result (Firefight, custom games) are remembered so they aren't asked about
                 // again, unless the match is recent: it may just not have one yet.
                 if (skill is not null || _archive.GetMatch(matchId) is { } m && m.MatchInfo.EndTime < DateTimeOffset.UtcNow.AddHours(-2))
-                    _archive.PutSkill(xuid, matchId, skill);
+                    _history.PutSkill(matchId, skill);
                 return skill;
             });
         }
@@ -363,7 +373,7 @@ public sealed class PlayerData
                 var map = _session.GetMapAsync(info.MapVariant);
                 var mode = _session.GetModeAsync(info.UgcGameVariant);
                 var playlist = _session.GetPlaylistAsync(info.Playlist);
-                var stats = _session.GetMatchAsync(row.Entry.MatchId);
+                var stats = GetMatchAsync(row.Entry.MatchId);
                 row.Map = await map;
                 row.Mode = await mode;
                 row.Playlist = await playlist;
