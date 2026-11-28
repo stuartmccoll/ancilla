@@ -1,4 +1,5 @@
 using Ancilla.Testing;
+using static Ancilla.Testing.Spartans;
 using Ancilla.UI.Components.Layout;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -45,7 +46,8 @@ public sealed class LayoutTests : ComponentTest
     [InlineData("matches/trends", "Matches", "Trends")]
     [InlineData("trends", "Matches", "Trends")]
     [InlineData("matches/000ba771-0000-4000-8000-000000000001", "Matches", "History")]
-    [InlineData("players/123", "Matches", "Players")]
+    [InlineData("players", "Matches", "Players")]
+    [InlineData("matches/players/123", "Matches", "Players")]
     [InlineData("medals", "Stats", "Medals")]
     [InlineData("stats", "Stats", "Service record")]
     public async Task The_current_section_and_tab_are_marked(string path, string section, string tab)
@@ -55,6 +57,41 @@ public sealed class LayoutTests : ComponentTest
         var cut = RenderLayout();
         cut.WaitForAssertion(() => Assert.Equal(section, cut.Find("nav.sections a.active").TextContent), Wait);
         Assert.Equal(tab, cut.Find("nav.tabs a[aria-current=page]").TextContent);
+    }
+
+    [Theory]
+    [InlineData("", "Overview", "")]
+    [InlineData("/stats", "Service record", "stats")]
+    [InlineData("/stats/medals", "Medals", "stats/medals")]
+    [InlineData("/matches", "History", "matches")]
+    [InlineData("/matches/000ba771-0000-4000-8000-000000000001", "History", "matches/000ba771-0000-4000-8000-000000000001")]
+    [InlineData("/matches/000ba771-0000-4000-8000-000000000001/timeline", "History", "matches/000ba771-0000-4000-8000-000000000001/timeline")]
+    [InlineData("/matches/trends", "Trends", "matches/trends")]
+    [InlineData("/matches/insights", "Insights", "matches/insights")]
+    [InlineData("/versus", "Head-to-head", "matches/players")]
+    public async Task Another_players_pages_have_their_own_tabs(string page, string tab, string yours)
+    {
+        await SignInAsync();
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"players/{Kat.Xuid}{page}");
+        var cut = RenderLayout();
+        cut.WaitForAssertion(() => Assert.Equal("Kat B320", cut.Find(".player-name").TextContent), Wait);
+        Assert.Equal("Matches", cut.Find("nav.sections a.active").TextContent);
+        Assert.Equal(["Overview", "Service record", "Medals", "History", "Trends", "Insights", "Head-to-head"],
+            cut.FindAll(".player-bar nav.tabs a").Select(a => a.TextContent));
+        Assert.Equal(tab, cut.Find(".player-bar a[aria-current=page]").TextContent);
+        Assert.Equal("Kat B320's pages", cut.Find(".player-bar nav.tabs").GetAttribute("aria-label"));
+        Assert.Equal(yours, cut.Find("a.back-to-you").GetAttribute("href"));
+        Assert.Single(cut.FindAll(".subbar"));   // instead of the Matches tabs, not as well
+    }
+
+    [Fact]
+    public async Task Your_own_xuid_gets_no_player_bar()
+    {
+        await SignInAsync();
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"players/{NobleSix.Xuid}/matches");
+        var cut = RenderLayout();
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("#body")), Wait);
+        Assert.Empty(cut.FindAll(".player-bar"));
     }
 
     [Fact]

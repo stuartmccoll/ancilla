@@ -164,6 +164,11 @@ tests in their own Ubuntu job.
 
 Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Players · About · Settings, Diagnostics (from the user menu and the footer)
 
+Another player's pages live under `/players/{xuid}`, with the same paths as yours: Overview
+(`/players/{xuid}`, their Home), Service record (`/stats`), Medals (`/stats/medals`), History
+(`/matches`), a match (`/matches/{id}`) and its timeline (`/matches/{id}/timeline`), Trends
+(`/matches/trends`), Insights (`/matches/insights`), and Head-to-head (`/versus`).
+
 - **Home** (where you land): profile header plus an overview card per section: career and
   active-pass progress, headline stats and top medals, your last 10 results with a K/D sparkline
   and latest games, and the players you've seen most recently.
@@ -196,8 +201,16 @@ Home · Progress · Stats › Service record, Medals · Matches › History, Tre
   - actual vs expected kills per game (scatter around the y = x line)
   - win rate by team MMR gap, showing how much lobby balance decided your results
 - **Players**: everyone who's been in at least two of your last 50/100/200 games (or all stored ones), with your record
-  with them as teammates and against them as opponents. Select a player (here or on any scoreboard)
-  for a head-to-head: per-game averages side by side and the list of shared matches.
+  with them as teammates and against them as opponents. Select a player for a head-to-head: per-game
+  averages side by side and the list of shared matches.
+- **Another player's pages**: select a name on any scoreboard, or a player in Players, to see their
+  overview (Home without the Progress card), service record, medals, history, trends and insights,
+  under their own tabs with **Back to you**. A match opened from their history shows their row, score
+  line, medals and skill result, and its timeline starts on them.
+  Their history and skill results are kept in memory only, for the 10 players viewed most recently,
+  until you sign out, and nothing about them goes into your archive. Progress stays yours: it needs
+  that player's own sign-in. A link with an XUID that doesn't parse says so; your own XUID goes to your
+  own pages.
 - **About**: what the app is, where the data comes from, what happens to your token and data,
   how each derived number is worked out, and the disclaimer.
 - **Settings**: everything Ancilla keeps on this device (archive, films, logs, settings, the old
@@ -250,7 +263,9 @@ To add a theme (e.g. Xbox 360):
 - **The match archive** (`Ancilla.Data`) is a SQLite database, `archive.db`, in an `Ancilla`
   folder under the local application data folder (`%LOCALAPPDATA%\Ancilla` on Windows). It keeps, per player (by XUID): match history entries,
   skill results and progress snapshots, plus scoreboards and versioned map, mode and playlist names,
-  which are the same for everyone. Trends, Insights and Players can read all of it
+  which are the same for everyone. Only the signed-in player's history goes in: another player's
+  history, skill results and the scoreboards fetched for it stay in memory (`MemoryHistory`), so
+  looking someone up leaves no record on disk of when they play. Trends, Insights and Players can read all of it
   (**Everything stored**), and after a restart what you've loaded shows without asking Halo again.
   While the app is open, new matches are looked for in the background; **Settings > Load older
   matches** pages back through your whole history. Requests share the app's 8-at-a-time limit and

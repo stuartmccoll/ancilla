@@ -1,8 +1,16 @@
 @page "/stats/medals"
 @page "/medals"
-@inject HaloSession Session
+@page "/players/{Xuid}/stats/medals"
+@inherits PlayerPage
 
-<PageTitle>Medals · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Medals · Ancilla</PageTitle>
+
+@if (BadLink is not null)
+{
+    <h1>Medals</h1>
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 
 <div class="page-head">
     <div>
@@ -192,10 +200,12 @@ else if (_error is null)
 
     private int EarnedKinds(MedalBook book) => book.ById.Keys.Count(id => _earned.GetValueOrDefault(id) > 0);
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task LoadPlayerAsync()
     {
         _filter = Session.MedalsFilter;
-        try { _book = await Session.GetMedalBookAsync(); }
+        _sr = null;
+        _earned = [];
+        try { _book ??= await Session.GetMedalBookAsync(); }
         catch (Exception ex) { _error = SignIn.Explain(ex); return; }
         await LoadAsync();
     }
@@ -210,18 +220,19 @@ else if (_error is null)
     private async Task LoadAsync()
     {
         var version = ++_loadVersion;
+        var player = Player!;
         _loading = true;
         _error = null;
         try
         {
-            var sr = await Session.Mine.GetServiceRecordAsync(_filter);
+            var sr = await player.GetServiceRecordAsync(_filter);
             if (version != _loadVersion) return;
             _sr = sr;
             _earned = sr.CoreStats.Medals.GroupBy(m => m.NameId).ToDictionary(g => g.Key, g => g.Sum(m => m.Count));
         }
         catch (Exception ex)
         {
-            if (version == _loadVersion) _error = SignIn.Explain(ex);
+            if (version == _loadVersion) _error = Explain(ex);
         }
         finally
         {
@@ -231,7 +242,7 @@ else if (_error is null)
 
     private string EmptyMessage() =>
         _search.Trim().Length > 0 ? $"No medals match \"{_search.Trim()}\"."
-        : _view == "unearned" ? "You've earned every medal here. Impressive."
+        : _view == "unearned" ? IsOther ? $"{Name} has earned every medal here." : "You've earned every medal here. Impressive."
         : _view == "earned" ? "No medals earned with these filters yet."
         : "No medals match.";
 

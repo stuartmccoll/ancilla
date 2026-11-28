@@ -29,6 +29,9 @@ public static class Spartans
     public static readonly Spartan Rtas = new("Rtas Vadum", Xuid(1002));
     public static readonly Spartan HalfJaw = new("Half Jaw", Xuid(1003));
 
+    /// <summary>An XUID no Spartan has, for a player who doesn't exist: the fake answers 404 for it.</summary>
+    public static readonly string MissingInAction = Xuid(117);
+
     public static readonly IReadOnlyList<Spartan> All =
         [NobleSix, Kat, Jorge, Emile, Carter, Jun, Fred, Kelly, Linda, Thel, Rtas, HalfJaw];
 

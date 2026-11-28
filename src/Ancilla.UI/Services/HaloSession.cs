@@ -43,7 +43,8 @@ public sealed class MatchListState
     public int NextStart { get; set; }
     public bool HasMore { get; set; } = true;
     public bool Loading { get; set; }
-    public string? Error { get; set; }
+    /// <summary>Why the last page didn't load, or null. Pages explain it; the message can hold the request URL.</summary>
+    public Exception? Failure { get; set; }
 }
 
 /// <summary>

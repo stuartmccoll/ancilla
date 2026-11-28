@@ -16,6 +16,9 @@ public sealed class AccessibilityTests(AppFixture app)
     [
         "", "progress", "stats", "stats/medals", "matches", "matches/trends", "matches/insights", "matches/players",
         $"matches/{HaloWorld.Ids.Match(0)}", $"matches/{HaloWorld.Ids.Match(1)}/timeline", $"matches/players/{Spartans.Carter.Xuid}", "about", "settings", "diagnostics",
+        $"players/{Spartans.Kat.Xuid}", $"players/{Spartans.Kat.Xuid}/stats/medals", $"players/{Spartans.Kat.Xuid}/matches",
+        $"players/{Spartans.Kat.Xuid}/matches/trends", $"players/{Spartans.Kat.Xuid}/matches/insights", $"players/{Spartans.Carter.Xuid}/versus",
+        $"players/{Spartans.Kat.Xuid}/stats", $"players/{Spartans.Kat.Xuid}/matches/{HaloWorld.Ids.Match(0)}",
     ];
 
     public static TheoryData<string, string> Cases()

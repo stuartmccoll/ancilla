@@ -1,13 +1,21 @@
 @page "/matches/insights"
 @page "/insights"
-@inject HaloSession Session
+@page "/players/{Xuid}/matches/insights"
+@inherits PlayerPage
 
-<PageTitle>Insights · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Insights · Ancilla</PageTitle>
+
+@if (BadLink is not null)
+{
+    <h1>Insights</h1>
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 
 <div class="page-head">
     <div>
         <h1>Insights</h1>
-        <p>Where you do well, how you compare with the matchmaker's predictions, and whether your lobbies were fair.</p>
+        <p>@(IsOther ? $"Where {Name} does well, how they compare with the matchmaker's predictions, and whether their lobbies were fair." : "Where you do well, how you compare with the matchmaker's predictions, and whether your lobbies were fair.")</p>
     </div>
 </div>
 
@@ -50,7 +58,7 @@
             @* ---- 1. Performance by map / mode / playlist ---- *@
             <section class="card">
                 <div class="card-head">
-                    <h2>Where you do best</h2>
+                    <h2>Where @You do best</h2>
                     <div class="chips" role="group" aria-label="Group by">
                         @foreach (var d in new[] { "Map", "Mode", "Playlist" })
                         {
@@ -75,13 +83,13 @@
                     <ScatterPlot Title="Actual kills against the matchmaker's expected kills, per game"
                                  Points="Scatter(games)" Groups="ScatterGroups"
                                  XLabel="Expected kills" YLabel="Actual kills" Empty="No skill data for these games." />
-                    <p class="hint">Each dot is a game. "Expected" is what the matchmaker predicted for a player of your skill in that lobby; dots above the diagonal beat it.</p>
+                    <p class="hint">Each dot is a game. "Expected" is what the matchmaker predicted for a player of @Your skill in that lobby; dots above the diagonal beat it.</p>
                 }
             </section>
 
             @* ---- 3. Match fairness ---- *@
             <section class="card">
-                <h2>Were your matches fair?</h2>
+                <h2>Were @Your matches fair?</h2>
                 @if (_skills is null)
                 {
                     <p class="muted">Loading skill data…</p>
@@ -100,10 +108,10 @@
                         <div><span class="label">Avg MMR gap in losses</span><span class="value">@(losses.Count == 0 ? "—" : losses.Average(f => f.Gap).ToString("+0;-0;0"))</span></div>
                         <div><span class="label">Games as the underdog</span><span class="value">@Fmt.Pct(100.0 * under / fair.Count, 0)</span><span class="note">@under of @fair.Count</span></div>
                     </div>
-                    <ColumnChart Title="Win rate by how your team's MMR compared with the other team's"
-                                 Buckets="Buckets(fair)" Ref="50" ValueName="win rate" CategoryName="Your team vs theirs" />
+                    <ColumnChart Title="@($"Win rate by how {Your} team's MMR compared with the other team's")"
+                                 Buckets="Buckets(fair)" Ref="50" ValueName="win rate" CategoryName="@(IsOther ? "Their team vs the other" : "Your team vs theirs")" />
                     <p class="hint">
-                        MMR gap = your team's average matchmaking rating minus the other team's. Negative means you were the underdog.
+                        MMR gap = @Your team's average matchmaking rating minus the other team's. Negative means @You were the underdog.
                         "Even" is within ±@EvenBand. The grey line marks 50%.
                     </p>
                 }
@@ -140,26 +148,32 @@
     private List<Game>? _games;
     private IReadOnlyDictionary<string, MatchSkill>? _skills;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task LoadPlayerAsync()
+    {
+        _games = null;
+        _skills = null;
+        return LoadAsync();
+    }
 
     private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
     private Task SetTypeAsync(MatchHistoryType t) { _type = t; return LoadAsync(); }
-    private Task RefreshAsync() { Session.Mine.ForgetHistory(); return LoadAsync(); }
+    private Task RefreshAsync() { Player?.ForgetHistory(); return LoadAsync(); }
 
     private async Task LoadAsync()
     {
-        if (_loading) return;
+        if (_loading || Player is not { } player) return;
         _loading = true;
         _error = null;
         _status = "Loading match history…";
         try
         {
-            var recent = await Session.Mine.GetRecentMatchesAsync(_type, _range, (done, total) =>
+            var recent = await player.GetRecentMatchesAsync(_type, _range, (done, total) =>
             {
                 _status = $"Loading match {done} of {total}…";
                 _ = InvokeAsync(StateHasChanged);
             });
-            var xuid = Session.Xuid;
+            if (player != Player) return;
+            var xuid = player.Xuid;
             var games = new List<Game>();
             _pveSkipped = 0;
             _status = "Looking up maps and modes…";
@@ -176,19 +190,23 @@
                 games.Add(new Game(m, me, s, map?.PublicName ?? "Unknown map", mode?.PublicName ?? "Unknown mode",
                     playlist?.PublicName ?? (info.Playlist is null ? "Custom game" : "Unknown playlist")));
             }
+            if (player != Player) return;
             _games = games;
             _skills = null;
             _status = "Loading skill data…";
             StateHasChanged();
-            _skills = await Session.Mine.GetSkillsAsync(games.Select(g => g.Id));
+            var skills = await player.GetSkillsAsync(games.Select(g => g.Id));
+            if (player == Player) _skills = skills;
         }
         catch (Exception ex)
         {
-            _error = SignIn.Explain(ex);
+            if (player == Player) _error = Explain(ex);
         }
         finally
         {
             _loading = false;
+            // The page moved to another player while this one loaded.
+            if (player != Player) _ = InvokeAsync(LoadAsync);
         }
     }
 
@@ -234,7 +252,7 @@
             .Select(x => new ScatterPoint(x.k!.Expected, x.k.Count, x.g.Won ? 0 : 1,
                 Fmt.When(x.g.M.Entry.MatchInfo.StartTime),
                 $"{Fmt.Outcome(x.g.Me.Outcome)} · {x.g.Mode} on {x.g.Map}",
-                $"matches/{x.g.Id}"))
+                Link($"matches/{x.g.Id}")))
             .ToList();
 
     private List<FairGame> Fairness(List<Game> games)

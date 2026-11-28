@@ -20,6 +20,16 @@ public sealed class SmokeTests(AppFixture app)
         { $"matches/{HaloWorld.Ids.Match(0)}", "Slayer" },
         { $"matches/{HaloWorld.Ids.Match(1)}/timeline", "Match timeline" },
         { $"matches/players/{Spartans.Carter.Xuid}", "" },
+        // Another player's pages.
+        { $"players/{Spartans.Kat.Xuid}", Spartans.Kat.Gamertag },
+        { $"players/{Spartans.Kat.Xuid}/stats", "Service record" },
+        { $"players/{Spartans.Kat.Xuid}/stats/medals", "Medals" },
+        { $"players/{Spartans.Kat.Xuid}/matches", "Matches" },
+        { $"players/{Spartans.Kat.Xuid}/matches/trends", "Trends" },
+        { $"players/{Spartans.Kat.Xuid}/matches/insights", "Insights" },
+        { $"players/{Spartans.Kat.Xuid}/matches/{HaloWorld.Ids.Match(0)}", "Slayer" },
+        { $"players/{Spartans.Fred.Xuid}/matches/{HaloWorld.Ids.Match(HaloWorld.MatchmadeCount)}/timeline", "Match timeline" },
+        { $"players/{Spartans.Carter.Xuid}/versus", "" },
         { "about", "About" },
         { "settings", "Settings" },
         { "diagnostics", "Diagnostics" },
@@ -51,6 +61,9 @@ public sealed class SmokeTests(AppFixture app)
     [Theory]
     [InlineData("matches/not-a-match", "That isn't a valid match link.")]
     [InlineData("matches/players/the-arbiter", "That isn't a valid player link.")]
+    [InlineData("players/the-arbiter", "That isn't a valid player link.")]
+    [InlineData("players/the-arbiter/matches", "That isn't a valid player link.")]
+    [InlineData("players/the-arbiter/matches/trends", "That isn't a valid player link.")]
     [InlineData("matches/not-a-match/timeline", "That isn't a valid match link.")]
     public async Task Bad_links_get_a_friendly_message(string path, string message)
     {

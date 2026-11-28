@@ -148,7 +148,7 @@ public sealed partial class FakeHalo
             "gamecms-hacs.svc.halowaypoint.com" when path.StartsWith("/hi/Waypoint/file/") || path.StartsWith("/hi/images/file/") => Image(),
 
             "halostats.svc.halowaypoint.com" => Stats(path, q),
-            "skill.svc.halowaypoint.com" => Skill(path),
+            "skill.svc.halowaypoint.com" => Skill(path, q),
             "discovery-infiniteugc.svc.halowaypoint.com" => Discovery(path),
             _ => Status(HttpStatusCode.NotFound),
         };
@@ -158,20 +158,23 @@ public sealed partial class FakeHalo
     {
         if (ServiceRecordPath().Match(path) is { Success: true } sr)
         {
-            if (sr.Groups[1].Value != Spartans.NobleSix.Xuid) return Status(HttpStatusCode.NotFound);
+            var xuid = sr.Groups[1].Value;
+            if (!IsSpartan(xuid)) return Status(HttpStatusCode.NotFound);
             int? category = q.TryGetValue("gameVariantCategory", out var c) ? int.Parse(c) : null;
             bool? ranked = q.TryGetValue("isRanked", out var r) ? r == "true" : null;
-            return Ok(World.ServiceRecord(category, ranked));
+            return Ok(World.ServiceRecord(category, ranked, xuid));
         }
-        if (HistoryPath().Match(path) is { Success: true })
+        if (HistoryPath().Match(path) is { Success: true } h)
         {
+            var xuid = h.Groups[1].Value;
+            if (!IsSpartan(xuid)) return Status(HttpStatusCode.NotFound);
             var type = Enum.Parse<MatchHistoryType>(q["type"]);
             var start = int.Parse(q["start"]);
             var count = int.Parse(q["count"]);
-            var entries = World.Games
+            var entries = World.GamesOf(xuid)
                 .Where(g => type == MatchHistoryType.All || g.Type == type)
                 .OrderByDescending(g => g.Entry.MatchInfo.StartTime)
-                .Skip(start).Take(count).Select(g => g.Entry).ToList();
+                .Skip(start).Take(count).Select(g => g.EntryFor(xuid)).ToList();
             return Ok(new MatchHistory(start, count, entries.Count, entries));
         }
         if (MatchStatsPath().Match(path) is { Success: true } m)
@@ -179,15 +182,17 @@ public sealed partial class FakeHalo
         return Status(HttpStatusCode.NotFound);
     }
 
-    private HttpResponseMessage Skill(string path)
+    private HttpResponseMessage Skill(string path, Dictionary<string, string> q)
     {
+        // players=xuid(…): the fake answers for the first player asked about.
+        var xuid = q.TryGetValue("players", out var p) && PlayerParam().Match(p) is { Success: true } pm ? pm.Groups[1].Value : Spartans.NobleSix.Xuid;
         if (MatchSkillPath().Match(path) is { Success: true } m)
-            return World.Skill(m.Groups[1].Value) is { } skill
-                ? Ok(new SkillResponse<MatchSkill>([new($"xuid({Spartans.NobleSix.Xuid})", 0, skill)]))
+            return World.Skill(m.Groups[1].Value, xuid) is { } skill
+                ? Ok(new SkillResponse<MatchSkill>([new($"xuid({xuid})", 0, skill)]))
                 : Status(HttpStatusCode.NotFound);
         if (CsrPath().Match(path) is { Success: true } c)
-            return World.RankedPlaylistIds.Contains(c.Groups[1].Value)
-                ? Ok(new SkillResponse<PlaylistCsr>([new($"xuid({Spartans.NobleSix.Xuid})", 0, HaloWorld.RankedArenaCsr)]))
+            return World.RankedPlaylistIds.Contains(c.Groups[1].Value) && IsSpartan(xuid)
+                ? Ok(new SkillResponse<PlaylistCsr>([new($"xuid({xuid})", 0, HaloWorld.RankedArenaCsr)]))
                 : Status(HttpStatusCode.BadRequest);   // unranked playlists answer 400
         return Status(HttpStatusCode.NotFound);
     }
@@ -242,6 +247,11 @@ public sealed partial class FakeHalo
     private static partial Regex HistoryPath();
     [GeneratedRegex(@"^/hi/matches/([0-9a-f-]{36})/stats$")]
     private static partial Regex MatchStatsPath();
+    /// <summary>Whether the XUID is one of the made-up Spartans; anything else is a player who doesn't exist.</summary>
+    private static bool IsSpartan(string xuid) => Spartans.All.Any(s => s.Xuid == xuid);
+
+    [GeneratedRegex(@"^xuid\((\d+)\)")]
+    private static partial Regex PlayerParam();
     [GeneratedRegex(@"^/hi/matches/([0-9a-f-]{36})/skill$")]
     private static partial Regex MatchSkillPath();
     [GeneratedRegex(@"^/hi/playlist/([0-9a-f-]{36})/csrs$")]

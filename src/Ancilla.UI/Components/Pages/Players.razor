@@ -66,9 +66,9 @@
                         @foreach (var c in list)
                         {
                             var u = _users?.GetValueOrDefault(c.Xuid);
-                            <tr @onclick='() => Nav.NavigateTo($"matches/players/{c.Xuid}?range={_range}")'>
+                            <tr @onclick='() => Nav.NavigateTo($"players/{c.Xuid}/versus?range={_range}")'>
                                 <td class="l">
-                                    <a class="who" href="matches/players/@c.Xuid?range=@_range">
+                                    <a class="who" href="players/@c.Xuid/versus?range=@_range">
                                         @if (u?.Gamerpic?.Small is { } pic) { <img src="@pic" alt="" width="28" height="28" loading="lazy" /> }
                                         <span>@(u?.Gamertag ?? "Player")</span>
                                     </a>

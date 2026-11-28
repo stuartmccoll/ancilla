@@ -95,10 +95,15 @@ public sealed class HaloSessionTests : IDisposable
         Assert.NotSame(s.Mine, kat);
         Assert.Equal(Kat.Xuid, kat.Xuid);
 
-        await s.Mine.GetServiceRecordAsync();
-        await Assert.ThrowsAsync<HttpRequestException>(() => kat.GetServiceRecordAsync());   // the fake only serves Noble Six
+        var mine = await s.Mine.GetServiceRecordAsync();
+        var theirs = await kat.GetServiceRecordAsync();
+        Assert.True(theirs.MatchesCompleted < mine.MatchesCompleted);   // Kat is in some of Noble Six's games, not all
         Assert.Equal(1, Requests($"xuid({Kat.Xuid})/Matchmade/servicerecord"));
         Assert.Equal(1, Requests($"xuid({NobleSix.Xuid})/Matchmade/servicerecord"));
+
+        // Someone who doesn't exist.
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => s.Player(MissingInAction).GetServiceRecordAsync());
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
 
         await s.Mine.LoadMoreMatchesAsync();
         Assert.NotEmpty(s.Mine.Matches.Rows);
@@ -390,7 +395,7 @@ public sealed class HaloSessionTests : IDisposable
         _h.Halo.Fail("/matches?", HttpStatusCode.BadGateway);
         var s = await _h.SignedInAsync();
         await s.Mine.LoadMoreMatchesAsync();
-        Assert.StartsWith("502", s.Mine.Matches.Error);
+        Assert.StartsWith("502", s.Mine.Matches.Failure?.Message);
         Assert.Empty(s.Mine.Matches.Rows);
         Assert.False(s.Mine.Matches.Loading);
     }
