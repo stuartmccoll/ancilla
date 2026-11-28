@@ -24,9 +24,9 @@ public sealed class SiteFixture : IAsyncLifetime
           "published_at": "2026-11-03T18:00:00Z",
           "assets": [
             { "name": "Ancilla-1.2.0.dmg", "browser_download_url": "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/Ancilla-1.2.0.dmg", "size": 48234496 },
-            { "name": "Ancilla-1.2.0-win-x64.msix", "browser_download_url": "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/Ancilla-1.2.0-win-x64.msix", "size": 61865984 },
-            { "name": "Ancilla-1.2.0.msix.sha256", "browser_download_url": "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/Ancilla-1.2.0.msix.sha256", "size": 64 },
-            { "name": "elsewhere.msix", "browser_download_url": "https://example.com/elsewhere.msix", "size": 1 }
+            { "name": "Ancilla-1.2.0-win-x64-setup.exe", "browser_download_url": "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/Ancilla-1.2.0-win-x64-setup.exe", "size": 61865984 },
+            { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/SHA256SUMS.txt", "size": 98 },
+            { "name": "elsewhere.exe", "browser_download_url": "https://example.com/elsewhere.exe", "size": 1 }
           ]
         }
         """)!;
@@ -144,8 +144,10 @@ public sealed class SiteTests(SiteFixture site) : IClassFixture<SiteFixture>
         await page.GotoAsync("download.html");
         await Expect(page.Locator("main")).ToContainTextAsync("The latest version is v1.2.0, released 3 November 2026.");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Download for Windows" }))
-            .ToHaveAttributeAsync("href", "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/Ancilla-1.2.0-win-x64.msix");
-        await Expect(page.Locator("main")).ToContainTextAsync("Ancilla-1.2.0-win-x64.msix, 59 MB");
+            .ToHaveAttributeAsync("href", "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/Ancilla-1.2.0-win-x64-setup.exe");
+        await Expect(page.Locator("main")).ToContainTextAsync("Ancilla-1.2.0-win-x64-setup.exe, 59 MB");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "SHA-256 checksum" }))
+            .ToHaveAttributeAsync("href", "https://github.com/stuartmccoll/ancilla/releases/download/v1.2.0/SHA256SUMS.txt");
         await Expect(page.Locator(".soon")).ToHaveCountAsync(0);
     }
 
@@ -181,7 +183,7 @@ public sealed class SiteTests(SiteFixture site) : IClassFixture<SiteFixture>
     [Fact]
     public void Only_GitHub_download_links_are_kept()
     {
-        Assert.DoesNotContain(SiteFixture.SampleRelease.Assets, a => a.Name == "elsewhere.msix");
+        Assert.DoesNotContain(SiteFixture.SampleRelease.Assets, a => a.Name == "elsewhere.exe");
         Assert.Null(Release.Parse("""{ "tag_name": "", "html_url": "", "assets": [] }"""));
     }
 }

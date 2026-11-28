@@ -31,8 +31,14 @@ public sealed record Release(
         return release with { Assets = assets };
     }
 
-    /// <summary>Installer types, best first. Ancilla is Windows only.</summary>
-    public static readonly string[] InstallerExtensions = [".msix", ".msi", ".exe", "-win-x64.zip"];
+    /// <summary>
+    /// Installer types, best first. Ancilla is Windows only, and release.yml attaches an Inno Setup
+    /// <c>.exe</c>; a zip is the fallback.
+    /// </summary>
+    public static readonly string[] InstallerExtensions = [".exe", "-win-x64.zip"];
+
+    /// <summary>The checksum file release.yml attaches, in <c>sha256sum</c>'s format.</summary>
+    public const string ChecksumsName = "SHA256SUMS.txt";
 
     /// <summary>What the app runs on, as the site says it.</summary>
     public const string Requirements = "Windows 10 (version 1809) or later, 64-bit";
@@ -45,4 +51,7 @@ public sealed record Release(
               .ThenBy(x => x.Asset.Name, StringComparer.Ordinal)
               .Select(x => x.Asset)
               .FirstOrDefault();
+
+    /// <summary>The release's <see cref="ChecksumsName"/>, if it has one.</summary>
+    public ReleaseAsset? Checksums => Assets.FirstOrDefault(a => a.Name == ChecksumsName);
 }

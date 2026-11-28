@@ -100,6 +100,10 @@ real API still returns what the fake does. Say so rather than claiming a page wo
   No scripts, cookies, analytics or third-party requests. Its copy is public: keep it plain, accurate
   about what the app does, and in step with the About page (privacy) and the README (sign-in). Every page
   carries the disclaimer through `SiteLayout`. Add a page to `SiteBuilder.Pages`.
+- `installer/`: the Windows installer. `build.ps1` publishes `Ancilla.App` self-contained (with the
+  Windows App SDK runtime) and packs it with Inno Setup (`Ancilla.iss`) into a per-user, unsigned
+  installer, plus `SHA256SUMS.txt`. `.github/workflows/release.yml` runs it on `v*` tags and creates
+  the GitHub Release. Never change the `AppId` in `Ancilla.iss`: upgrades and uninstalls find the app by it.
 - `branding/`: source logo and the full favicon suite. The icons the hosts use are copied into
   `src/Ancilla.Web/wwwroot` and `src/Ancilla.App/Resources`, and the navbar logo is inlined in
   `src/Ancilla.UI/Components/Shared/Logo.razor` (charcoal parts use `currentColor` so it follows each theme).

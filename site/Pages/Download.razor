@@ -19,7 +19,10 @@
                 <a href="@release.Url">What's new in @release.Tag</a>.
             </p>
             <p><a class="button" href="@asset.Url">Download for Windows</a></p>
-            <p class="hint">@asset.Name, @Size(asset.Size)</p>
+            <p class="hint">
+                @asset.Name, @Size(asset.Size)@if (release.Checksums is { } sums)
+                {<text>. <a href="@sums.Url">SHA-256 checksum</a></text>}
+            </p>
         }
         else
         {
@@ -33,6 +36,11 @@
         <p>
             The first time you open Ancilla, Windows may warn you about it. <a href="getting-started.html">Getting started</a>
             shows what you'll see, how to get past it, and how to sign in to the app with your Xbox account.
+        </p>
+        <p>
+            Every installer is built from Ancilla's public source code by GitHub, and each release lists its SHA-256
+            checksums. <a href="getting-started.html#check">Getting started</a> shows how to check that your download
+            matches.
         </p>
         <p>
             @(Site.Release is null ? "When it's out, every version and its release notes will be on " : "Every version, and its release notes, is on ")<a href="@SiteModel.Releases">GitHub Releases</a>. To build Ancilla
