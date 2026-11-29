@@ -72,7 +72,16 @@ public sealed class HaloWorld
     {
         public string Id => Entry.MatchId;
         public MatchPlayer Me => Stats.Players.First(p => p.Xuid == NobleSix.Xuid);
+        /// <summary>The player in this game, or null when they weren't in it.</summary>
+        public MatchPlayer? Player(string xuid) => Stats.Players.FirstOrDefault(p => p.Xuid == xuid);
+        /// <summary>The history entry as the player's own history shows it.</summary>
+        public MatchHistoryEntry EntryFor(string xuid) =>
+            xuid == NobleSix.Xuid || Player(xuid) is not { } p ? Entry
+                : Entry with { LastTeamId = p.LastTeamId, Outcome = p.Outcome, Rank = p.Rank };
     }
+
+    /// <summary>The games a player was in: all of them for Noble Six.</summary>
+    public IEnumerable<Game> GamesOf(string xuid) => Games.Where(g => g.Player(xuid) is not null);
 
     public DateTimeOffset Now { get; }
     public List<Game> Games { get; } = [];
@@ -219,14 +228,17 @@ public sealed class HaloWorld
 
     // ---- Service records ---------------------------------------------------------------
 
-    /// <summary>Noble Six's matchmade service record, narrowed like the real endpoint's filters.</summary>
-    public ServiceRecord ServiceRecord(int? category = null, bool? isRanked = null)
+    /// <summary>A player's matchmade service record (Noble Six's by default), narrowed like the real endpoint's filters.</summary>
+    public ServiceRecord ServiceRecord(int? category = null, bool? isRanked = null, string? xuid = null)
     {
+        xuid ??= NobleSix.Xuid;
         var games = Matchmade()
+            .Where(g => g.Player(xuid) is not null)
             .Where(g => category is null || g.Category == category)
             .Where(g => isRanked is null || g.IsRanked == isRanked)
             .ToList();
-        var mine = games.Select(g => g.Me.Stats!).ToList();
+        var players = games.Select(g => g.Player(xuid)!).ToList();
+        var mine = players.Select(p => p.Stats!).ToList();
         var cores = mine.Select(s => s.CoreStats).ToList();
         int Sum(Func<CoreStats, int> f) => cores.Sum(f);
         long SumL(Func<CoreStats, long> f) => cores.Sum(f);
@@ -241,8 +253,8 @@ public sealed class HaloWorld
         {
             TimePlayed = XmlConvert.ToString(time),
             MatchesCompleted = games.Count,
-            Wins = games.Count(g => g.Me.Outcome == MatchOutcome.Win),
-            Losses = games.Count(g => g.Me.Outcome == MatchOutcome.Loss),
+            Wins = players.Count(p => p.Outcome == MatchOutcome.Win),
+            Losses = players.Count(p => p.Outcome == MatchOutcome.Loss),
             Ties = 0,
             CoreStats = new CoreStats
             {
@@ -355,23 +367,27 @@ public sealed class HaloWorld
         return new Csr(value, 0, tier, start + sub * 50, sub, sub == 5 ? "Onyx" : tier, start + (sub + 1) * 50, sub == 5 ? 0 : sub + 1, 5);
     }
 
-    /// <summary>Skill for Noble Six in one match, or null where the real service has none (custom games, Firefight).</summary>
-    public MatchSkill? Skill(string matchId)
+    /// <summary>
+    /// A player's skill in one match (Noble Six's by default), or null where the real service has none
+    /// (custom games, Firefight) or the player wasn't in it.
+    /// </summary>
+    public MatchSkill? Skill(string matchId, string? xuid = null)
     {
         var g = Games.FirstOrDefault(x => x.Id == matchId);
         if (g is null || g.Type != MatchHistoryType.Matchmaking || g.IsPve) return null;
+        if (g.Player(xuid ?? NobleSix.Xuid) is not { Stats: not null } player) return null;
         var i = Games.IndexOf(g);
-        var me = g.Me.Stats!.CoreStats;
+        var me = player.Stats.CoreStats;
         var perf = new Dictionary<string, StatPerformance>
         {
             ["Kills"] = new(me.Kills, me.Kills - 1.5 + i % 4, 3.2),
             ["Deaths"] = new(me.Deaths, me.Deaths + 0.5 - i % 3, 2.8),
         };
         var pre = 1400 + i * 8;
-        var post = pre + (g.Me.Outcome == MatchOutcome.Win ? 9 : -7);
+        var post = pre + (player.Outcome == MatchOutcome.Win ? 9 : -7);
         var recap = g.IsRanked ? new RankRecap(CsrOf(pre), CsrOf(post)) : new RankRecap(CsrOf(-1), CsrOf(-1));
         var mmrs = g.Stats.MatchInfo.TeamsEnabled ? new Dictionary<string, double> { ["0"] = 1450 + i, ["1"] = 1440 - i } : null;
-        return new MatchSkill(1450 + i, recap, perf, g.Me.LastTeamId, mmrs);
+        return new MatchSkill(1450 + i, recap, perf, player.LastTeamId, mmrs);
     }
 
     /// <summary>Playlists that answer with a CSR; the rest answer 400, as unranked playlists do.</summary>

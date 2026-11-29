@@ -53,7 +53,23 @@
             </div>
         }
     </div>
-    @if (Session.IsSignedIn && _section?.Tabs is { Length: > 1 } tabs)
+    @if (Session.IsSignedIn && _player is { } who)
+    {
+        <div class="subbar player-bar">
+            <div class="player-head">
+                <span class="player-name">@(_playerName ?? "Another player")</span>
+                <a class="back-to-you" href="@PlayerPage.OwnPath(_path)">Back to you</a>
+            </div>
+            <nav class="tabs" aria-label="@(_playerName is { } n ? $"{n}'s pages" : "This player's pages")">
+                @foreach (var t in PlayerTabs(who))
+                {
+                    var on = t.IsActive(_path);
+                    <a href="@t.Href" class="@(on ? "active" : "")" aria-current="@(on ? "page" : null)">@t.Label</a>
+                }
+            </nav>
+        </div>
+    }
+    else if (Session.IsSignedIn && _section?.Tabs is { Length: > 1 } tabs)
     {
         <div class="subbar">
             <nav class="tabs" aria-label="@_section.Label">
@@ -144,7 +160,28 @@
         new("About", "about", p => p == "about", []),
     ];
 
+    // Another player's pages (/players/{xuid}/…) get their own tabs, mirroring yours.
+    private static Tab[] PlayerTabs(string xuid)
+    {
+        var root = $"players/{xuid}";
+        return
+        [
+            new("Overview", root, p => p == root),
+            new("Service record", root + "/stats", p => p == root + "/stats"),
+            new("Medals", root + "/stats/medals", p => p == root + "/stats/medals"),
+            // Their match and timeline pages (/players/{xuid}/matches/{id}) count as History, as yours do.
+            new("History", root + "/matches", p => Under(p, root + "/matches") && !Is(p, root + "/matches/trends", root + "/matches/insights")),
+            new("Trends", root + "/matches/trends", p => p == root + "/matches/trends"),
+            new("Insights", root + "/matches/insights", p => p == root + "/matches/insights"),
+            new("Head-to-head", root + "/versus", p => p == root + "/versus"),
+        ];
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex PlayerPath = new(@"^players/(\d+)(/|$)");
+
     private LoggedErrorBoundary? _boundary;
+    private string? _player;
+    private string? _playerName;
     private bool _starting = true;
     private string? _envError;
     private bool _menuOpen;
@@ -169,6 +206,24 @@
         var rel = Nav.ToBaseRelativePath(Nav.Uri);
         _path = rel.Split('?', '#')[0].Trim('/').ToLowerInvariant();
         _section = Sections.FirstOrDefault(s => s.Owns(_path));
+
+        // Your own XUID's pages send you to yours, so they get no player bar.
+        var m = PlayerPath.Match(_path);
+        var player = m.Success && HaloIds.IsXuid(m.Groups[1].Value) && Session.Me?.Xuid != m.Groups[1].Value ? m.Groups[1].Value : null;
+        if (player != _player)
+        {
+            _player = player;
+            _playerName = null;
+            if (player is not null) _ = LoadPlayerNameAsync(player);
+        }
+    }
+
+    private async Task LoadPlayerNameAsync(string xuid)
+    {
+        var users = await Session.GetUsersAsync([xuid]);
+        if (_player != xuid) return;
+        _playerName = users.GetValueOrDefault(xuid)?.Gamertag;
+        await InvokeAsync(StateHasChanged);
     }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)

@@ -1,39 +1,53 @@
 @page "/"
+@page "/players/{Xuid}"
 @implements IDisposable
-@inject HaloSession Session
+@inherits PlayerPage
 
-<PageTitle>Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Ancilla</PageTitle>
+
+@if (BadLink is not null)
+{
+    <h1>Player</h1>
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 
 @* ---- Profile header ---- *@
+@{
+    // Rank and service tag come from the economy service, which only answers for you.
+    var profile = IsOther ? Profile : Session.Me;
+}
 <header class="profile">
-    @if (Session.Me?.Gamerpic?.Medium is { } pic)
+    @if (profile?.Gamerpic?.Medium is { } pic)
     {
         <img class="gamerpic" src="@pic" alt="" width="72" height="72" />
     }
     <div class="who">
         <h1>
-            @Session.Me?.Gamertag
-            @if (!string.IsNullOrEmpty(Session.ServiceTag)) { <span class="stag">@Session.ServiceTag</span> }
+            @(IsOther ? Name : Session.Me?.Gamertag)
+            @if (!IsOther && !string.IsNullOrEmpty(Session.ServiceTag)) { <span class="stag">@Session.ServiceTag</span> }
         </h1>
         <p class="muted">
-            @if (Session.Report is { } r)
+            @if (!IsOther && Session.Report is { } r)
             {
                 <span>@r.Career.NextRankTitle</span>
             }
             @if (_sr is { } sr)
             {
-                <span> · @Fmt.N(sr.MatchesCompleted) matchmade games · @Fmt.Duration(sr.TimePlayed) played</span>
+                <span>@(!IsOther && Session.Report is not null ? " · " : "")@Fmt.N(sr.MatchesCompleted) matchmade games · @Fmt.Duration(sr.TimePlayed) played</span>
             }
         </p>
     </div>
-    @if (_rankIcon is not null)
+    @if (!IsOther && _rankIcon is not null)
     {
         <img class="rank" src="@_rankIcon" alt="@Session.Report?.Career.NextRankTitle" />
     }
 </header>
 
 <div class="grid">
-    @* ---- Progress ---- *@
+    @* ---- Progress (yours only: it needs the player's own sign-in) ---- *@
+    @if (!IsOther)
+    {
     <section class="card ov">
         <div class="ov-head"><h2>Progress</h2><a href="progress">Progress &rarr;</a></div>
         @if (Session.Report is { } rep)
@@ -60,10 +74,11 @@
         else if (_progressError is not null) { <p class="error">@_progressError</p> }
         else { <Skeleton Lines="3" /> }
     </section>
+    }
 
     @* ---- Stats ---- *@
     <section class="card ov">
-        <div class="ov-head"><h2>Stats</h2><span class="links"><a href="stats">Service record &rarr;</a><a href="stats/medals">Medals &rarr;</a></span></div>
+        <div class="ov-head"><h2>Stats</h2><span class="links"><a href="@Link("stats")">Service record &rarr;</a><a href="@Link("stats/medals")">Medals &rarr;</a></span></div>
         @if (_sr is { } s)
         {
             var cs = s.CoreStats;
@@ -84,7 +99,7 @@
                         </div>
                     }
                 </div>
-                <p class="hint">Your most earned medals.</p>
+                <p class="hint">@Whose most earned medals.</p>
             }
         }
         else if (_statsError is not null) { <p class="error">@_statsError</p> }
@@ -93,18 +108,18 @@
 
     @* ---- Matches ---- *@
     <section class="card ov">
-        <div class="ov-head"><h2>Matches</h2><span class="links"><a href="matches">History &rarr;</a><a href="matches/trends">Trends &rarr;</a><a href="matches/insights">Insights &rarr;</a></span></div>
+        <div class="ov-head"><h2>Matches</h2><span class="links"><a href="@Link("matches")">History &rarr;</a><a href="@Link("matches/trends")">Trends &rarr;</a><a href="@Link("matches/insights")">Insights &rarr;</a></span></div>
         @if (_recent is { } recent)
         {
             var form = recent.Take(10).Reverse().ToList();   // oldest → newest, left to right
-            var me = Session.Xuid;
+            var me = Player!.Xuid;
             <div class="form-row">
                 <span class="label">Last @form.Count</span>
-                <div class="form" role="list" aria-label="Results of your last @form.Count matches, oldest first">
+                <div class="form" role="list" aria-label="Results of @Your last @form.Count matches, oldest first">
                     @foreach (var m in form)
                     {
                         var o = m.Entry.Outcome;
-                        <a role="listitem" class="res @Fmt.OutcomeClass(o)" href="matches/@m.Entry.MatchId"
+                        <a role="listitem" class="res @Fmt.OutcomeClass(o)" href="@Link($"matches/{m.Entry.MatchId}")"
                            title="@($"{Fmt.Outcome(o)} · {Fmt.When(m.Entry.MatchInfo.StartTime)}")">@Fmt.Outcome(o)[0]</a>
                     }
                 </div>
@@ -119,7 +134,7 @@
                 var overall = Companion.Kd(pvp);
                 <div class="spark-row">
                     <div class="spark-num"><span class="value">@overall.ToString("F2")</span><span class="label">K/D, last @pvp.Count PvP games</span></div>
-                    <Sparkline Values="kds" Ref="1" Label="@($"K/D per game over your last {pvp.Count} PvP games, from {kds.Min():F2} to {kds.Max():F2}")" />
+                    <Sparkline Values="kds" Ref="1" Label="@($"K/D per game over {Your} last {pvp.Count} PvP games, from {kds.Min():F2} to {kds.Max():F2}")" />
                 </div>
             }
 
@@ -128,7 +143,7 @@
                 {
                     var mine = m.Stats.Players.FirstOrDefault(p => p.Xuid == me)?.Stats?.CoreStats;
                     <li>
-                        <a href="matches/@m.Entry.MatchId">
+                        <a href="@Link($"matches/{m.Entry.MatchId}")">
                             <span class="badge @Fmt.OutcomeClass(m.Entry.Outcome)">@Fmt.Outcome(m.Entry.Outcome)</span>
                             <span class="r-main">
                                 <span class="r-title">@(_modeNames.GetValueOrDefault(m.Entry.MatchId) ?? "Match")</span>
@@ -146,22 +161,23 @@
 
     @* ---- Players ---- *@
     <section class="card ov">
-        <div class="ov-head"><h2>Players</h2><a href="matches/players">Players &rarr;</a></div>
+        <div class="ov-head"><h2>Players</h2>@if (!IsOther) { <a href="matches/players">Players &rarr;</a> }</div>
         @if (_companions is { } comps)
         {
             @if (comps.Count == 0)
             {
-                <p class="muted">Nobody has shown up more than once in your last @(_recent?.Count ?? 0) games.</p>
+                <p class="muted">Nobody has shown up more than once in @Your last @(_recent?.Count ?? 0) games.</p>
             }
             else
             {
-                <p class="hint top">Seen most in your last @(_recent?.Count ?? 0) games</p>
+                <p class="hint top">Seen most in @Your last @(_recent?.Count ?? 0) games</p>
                 <ul class="people">
                     @foreach (var c in comps)
                     {
                         var u = _users?.GetValueOrDefault(c.Xuid);
                         <li>
-                            <a href="matches/players/@c.Xuid">
+                            @* Yours open a head-to-head; someone else's open that player's pages (you'd go to your own). *@
+                            <a href="@(IsOther ? $"players/{c.Xuid}" : $"players/{c.Xuid}/versus")">
                                 @if (u?.Gamerpic?.Small is { } p) { <img src="@p" alt="" width="32" height="32" loading="lazy" /> }
                                 else { <span class="nopic"></span> }
                                 <span class="p-main">
@@ -193,15 +209,25 @@
     private bool _disposed;
 
     // Each card loads independently, so one slow or failing call doesn't hold up the rest.
-    protected override Task OnInitializedAsync() => Task.WhenAll(
-        Run(LoadProgressAsync, e => _progressError = e),
-        Run(LoadStatsAsync, e => _statsError = e),
-        Run(LoadMatchesAsync, e => _matchesError = e));
+    protected override Task LoadPlayerAsync()
+    {
+        var player = Player!;
+        _sr = null;
+        _recent = null;
+        _companions = null;
+        _users = null;
+        _modeNames.Clear();
+        _statsError = _matchesError = null;
+        return Task.WhenAll(
+            IsOther ? Task.CompletedTask : Run(player, LoadProgressAsync, e => _progressError = e),
+            Run(player, () => LoadStatsAsync(player), e => _statsError = e),
+            Run(player, () => LoadMatchesAsync(player), e => _matchesError = e));
+    }
 
-    private async Task Run(Func<Task> load, Action<string> onError)
+    private async Task Run(PlayerData player, Func<Task> load, Action<string> onError)
     {
         try { await load(); }
-        catch (Exception ex) { onError(SignIn.Explain(ex)); }
+        catch (Exception ex) { if (player == Player) onError(Explain(ex)); }
         if (!_disposed) StateHasChanged();
     }
 
@@ -213,28 +239,34 @@
         _rankIcon = await Session.GetCmsImageUrlAsync(Session.Report.Career.RankIcon);
     }
 
-    private async Task LoadStatsAsync()
+    private async Task LoadStatsAsync(PlayerData player)
     {
-        _sr = await Session.Mine.GetServiceRecordAsync();
+        var sr = await player.GetServiceRecordAsync();
+        if (player != Player) return;
+        _sr = sr;
         Refresh();
         try { _book = await Session.GetMedalBookAsync(); } catch (HttpRequestException) { }
     }
 
-    private async Task LoadMatchesAsync()
+    private async Task LoadMatchesAsync(PlayerData player)
     {
-        _recent = await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, RecentCount);
-        _companions = Companion.FromMatches(_recent, Session.Xuid).Values
+        var recent = await player.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, RecentCount);
+        if (player != Player) return;
+        _recent = recent;
+        var companions = _companions = Companion.FromMatches(recent, player.Xuid).Values
             .Where(c => c.Games >= 2).OrderByDescending(c => c.Games).ThenByDescending(c => c.LastPlayed).Take(4).ToList();
         Refresh();
-        foreach (var m in _recent.Take(3))
+        foreach (var m in recent.Take(3))
         {
             var info = m.Entry.MatchInfo;
             var mode = await Session.GetModeAsync(info.UgcGameVariant);
             var map = await Session.GetMapAsync(info.MapVariant);
+            if (player != Player) return;
             _modeNames[m.Entry.MatchId] = $"{mode?.PublicName ?? "Unknown mode"} on {map?.PublicName ?? "unknown map"}";
         }
         Refresh();
-        _users = await Session.GetUsersAsync(_companions.Select(c => c.Xuid));
+        var users = await Session.GetUsersAsync(companions.Select(c => c.Xuid));
+        if (player == Player) _users = users;
     }
 
     private void Refresh() { if (!_disposed) StateHasChanged(); }

@@ -95,10 +95,15 @@ public sealed class HaloSessionTests : IDisposable
         Assert.NotSame(s.Mine, kat);
         Assert.Equal(Kat.Xuid, kat.Xuid);
 
-        await s.Mine.GetServiceRecordAsync();
-        await Assert.ThrowsAsync<HttpRequestException>(() => kat.GetServiceRecordAsync());   // the fake only serves Noble Six
+        var mine = await s.Mine.GetServiceRecordAsync();
+        var theirs = await kat.GetServiceRecordAsync();
+        Assert.True(theirs.MatchesCompleted < mine.MatchesCompleted);   // Kat is in some of Noble Six's games, not all
         Assert.Equal(1, Requests($"xuid({Kat.Xuid})/Matchmade/servicerecord"));
         Assert.Equal(1, Requests($"xuid({NobleSix.Xuid})/Matchmade/servicerecord"));
+
+        // Someone who doesn't exist.
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => s.Player(MissingInAction).GetServiceRecordAsync());
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
 
         await s.Mine.LoadMoreMatchesAsync();
         Assert.NotEmpty(s.Mine.Matches.Rows);
@@ -390,7 +395,7 @@ public sealed class HaloSessionTests : IDisposable
         _h.Halo.Fail("/matches?", HttpStatusCode.BadGateway);
         var s = await _h.SignedInAsync();
         await s.Mine.LoadMoreMatchesAsync();
-        Assert.StartsWith("502", s.Mine.Matches.Error);
+        Assert.StartsWith("502", s.Mine.Matches.Failure?.Message);
         Assert.Empty(s.Mine.Matches.Rows);
         Assert.False(s.Mine.Matches.Loading);
     }
@@ -460,6 +465,31 @@ public sealed class HaloSessionTests : IDisposable
         var s = await _h.SignedInAsync();
         _h.Halo.Fail("/users?");
         Assert.Empty(await s.GetUsersAsync([Kat.Xuid]));
+    }
+
+    [Fact]
+    public async Task Players_are_found_by_gamertag_and_remembered()
+    {
+        var s = await _h.SignedInAsync();
+        var fred = await s.FindPlayerAsync("  fred 104 ");
+        Assert.Equal((Fred.Xuid, "Fred 104"), (fred!.Xuid, fred.Gamertag));
+        Assert.Equal("Fred 104", (await s.GetUsersAsync([Fred.Xuid]))[Fred.Xuid].Gamertag);   // no second lookup
+        Assert.Same(fred, await s.FindPlayerAsync("FRED 104"));
+        Assert.Equal(1, Requests("/users/gt("));
+        Assert.Equal(0, Requests("/users?"));
+    }
+
+    [Fact]
+    public async Task Nobody_with_the_gamertag_is_null_and_other_failures_throw()
+    {
+        var s = await _h.SignedInAsync();
+        Assert.Null(await s.FindPlayerAsync("Prophet of Truth"));
+        Assert.Null(await s.FindPlayerAsync("Six)/../me"));      // not a gamertag: never sent
+        Assert.Null(await s.FindPlayerAsync("   "));
+        Assert.Equal(1, Requests("/users/gt("));
+
+        _h.Halo.Fail("/users/gt(");
+        await Assert.ThrowsAsync<HttpRequestException>(() => s.FindPlayerAsync("Prophet of Regret"));
     }
 
     [Fact]

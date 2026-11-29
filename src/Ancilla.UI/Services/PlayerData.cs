@@ -341,7 +341,7 @@ public sealed class PlayerData
         var s = Matches;
         if (s.Loading || !s.HasMore) return;
         s.Loading = true;
-        s.Error = null;
+        s.Failure = null;
         _session.RaiseMatchesChanged();
         try
         {
@@ -354,7 +354,7 @@ public sealed class PlayerData
         }
         catch (Exception ex)
         {
-            s.Error = ex.Message;
+            s.Failure = ex;
         }
         finally
         {

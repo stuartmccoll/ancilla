@@ -1,5 +1,6 @@
+@* /matches/players/{Xuid} is the old link; the player pages use /players/{Xuid}/versus. *@
 @page "/matches/players/{Xuid}"
-@page "/players/{Xuid}"
+@page "/players/{Xuid}/versus"
 @inject HaloSession Session
 
 <PageTitle>@(_them?.Gamertag ?? "Player") · Ancilla</PageTitle>
@@ -36,6 +37,7 @@ else
         </div>
     </div>
     <p class="muted center">@c.Games shared @(c.Games == 1 ? "game" : "games") in @RangeText · last played @Fmt.Ago(c.LastPlayed)</p>
+    <p class="center"><a href="@PlayerComparison.Link([Session.Xuid, Xuid])">Compare your whole service records &rarr;</a></p>
 
     <section class="tiles">
         <div class="tile"><span class="label">As teammates</span>

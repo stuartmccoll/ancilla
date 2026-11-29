@@ -25,6 +25,27 @@ public class HaloIdsTests
     [InlineData(null, false)]
     public void Xuids_are_plain_decimal_digits(string? xuid, bool ok) => Assert.Equal(ok, HaloIds.IsXuid(xuid));
 
+    [Theory]
+    [InlineData("Noble Six", true)]
+    [InlineData("Kat B320", true)]
+    [InlineData("Thel Vadam#117", true)]       // a newer gamertag's suffix
+    [InlineData("Sangheili", true)]
+    [InlineData("Élite 2", true)]              // newer gamertags allow letters beyond ASCII
+    [InlineData("A", true)]
+    [InlineData("SpartanSeventeen#1234", false)]   // too long
+    [InlineData(" Noble Six", false)]          // callers trim first
+    [InlineData("Noble  Six", false)]
+    [InlineData("Noble#", false)]
+    [InlineData("#117", false)]
+    [InlineData("Noble#1#2", false)]
+    [InlineData("Noble#Six", false)]
+    [InlineData("Six)/../me", false)]
+    [InlineData("Six?xuids=1", false)]
+    [InlineData("Six%2F", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Gamertags_are_letters_digits_and_spaces(string? gamertag, bool ok) => Assert.Equal(ok, HaloIds.IsGamertag(gamertag));
+
     [Fact]
     public void Require_returns_the_id_or_throws_an_argument_exception()
     {
@@ -34,5 +55,7 @@ public class HaloIdsTests
         Assert.Equal("matchId", ex.ParamName);
         Assert.StartsWith("Not a valid matchId.", ex.Message);
         Assert.Throws<ArgumentException>(() => HaloIds.RequireXuid("abc"));
+        Assert.Equal("Noble Six", HaloIds.RequireGamertag("Noble Six"));
+        Assert.Throws<ArgumentException>(() => HaloIds.RequireGamertag("../users/me"));
     }
 }

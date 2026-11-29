@@ -268,7 +268,7 @@ public sealed class MatchDetailPageTests : ComponentTest
 
         // Other players link to head-to-head; your own row is highlighted, not linked.
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("a.name"), a => a.TextContent == "Kat B320"), Wait);
-        Assert.Equal($"matches/players/{Kat.Xuid}", cut.FindAll("a.name").Single(a => a.TextContent == "Kat B320").GetAttribute("href"));
+        Assert.Equal($"players/{Kat.Xuid}", cut.FindAll("a.name").Single(a => a.TextContent == "Kat B320").GetAttribute("href"));
         var mine = cut.Find("tr.me");
         Assert.Equal("Noble Six", mine.QuerySelector(".name")!.TextContent);
         Assert.Null(mine.QuerySelector("a"));
@@ -466,7 +466,7 @@ public sealed class PlayerPagesTests : ComponentTest
         var names = cut.FindAll("a.who span").Select(s => s.TextContent).ToList();
         Assert.DoesNotContain("Noble Six", names);
         Assert.Contains("Thel Vadam", names);
-        Assert.Equal($"matches/players/{Kat.Xuid}?range=100", cut.FindAll("a.who").First(a => a.TextContent.Contains("Kat B320")).GetAttribute("href"));
+        Assert.Equal($"players/{Kat.Xuid}/versus?range=100", cut.FindAll("a.who").First(a => a.TextContent.Contains("Kat B320")).GetAttribute("href"));
     }
 
     [Theory]
