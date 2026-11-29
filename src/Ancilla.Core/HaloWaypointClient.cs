@@ -235,6 +235,16 @@ public sealed class HaloWaypointClient
     public Task<List<UserProfile>> GetUsersAsync(IEnumerable<string> xuids, CancellationToken ct = default) =>
         GetAsync<List<UserProfile>>($"{Profile}/users?xuids={string.Join(',', xuids.Select(HaloIds.RequireXuid))}", needsClearance: false, ct);
 
+    /// <summary>
+    /// The player with this gamertag, which the service matches whatever its case. It only knows
+    /// classic gamertags, so a newer one's "#1234" suffix is sent without the '#'
+    /// (<see cref="HaloIds.ClassicGamertag"/>); with the '#', or without the suffix, nobody is found.
+    /// Fails with 404 when nobody has it.
+    /// </summary>
+    public Task<UserProfile> GetUserByGamertagAsync(string gamertag, CancellationToken ct = default) =>
+        GetAsync<UserProfile>($"{Profile}/users/gt({Uri.EscapeDataString(HaloIds.ClassicGamertag(gamertag))})", needsClearance: false, ct,
+            valid: u => HaloIds.IsXuid(u.Xuid));
+
     public Task<AppearanceResponse> GetAppearanceAsync(string xuid, CancellationToken ct = default) =>
         GetAsync<AppearanceResponse>($"{Economy}/hi/players/xuid({HaloIds.RequireXuid(xuid)})/customization/appearance", needsClearance: true, ct, xuid);
 

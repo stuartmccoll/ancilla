@@ -64,7 +64,7 @@ public sealed class OlderMatchTests : IDisposable
         var result = await s.BackfillAsync();
 
         Assert.Equal(h.World.Games.Count, result.Matches);
-        foreach (var id in oldest) Assert.Null(await s.GetSkillAsync(id));
+        foreach (var id in oldest) Assert.Null(await s.Mine.GetSkillAsync(id));
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public sealed class OlderMatchTests : IDisposable
         var s = await h.SignedInAsync();
         var ids = h.World.Matchmade().Where(g => !g.IsPve).Select(g => g.Id).ToList();
 
-        var skills = await s.GetSkillsAsync(ids);
+        var skills = await s.Mine.GetSkillsAsync(ids);
 
         Assert.Equal(ids.Count - oldest.Count, skills.Count);
     }
@@ -104,7 +104,7 @@ public sealed class OlderMatchTests : IDisposable
         var calls = h.Halo.Requests.Count;
         foreach (var id in oldest)
         {
-            var skill = await restarted.GetSkillAsync(id);   // from the archive: it was stored
+            var skill = await restarted.Mine.GetSkillAsync(id);   // from the archive: it was stored
             Assert.NotNull(skill);
             Assert.Equal(["Deaths"], skill.StatPerformances!.Keys);
             Assert.Equal(["0"], skill.TeamMmrs!.Keys);

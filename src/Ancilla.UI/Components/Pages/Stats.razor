@@ -1,16 +1,29 @@
 @page "/stats"
+@page "/players/{Xuid}/stats"
 @using System.Text.Json
-@inject HaloSession Session
+@inherits PlayerPage
 
-<PageTitle>Service record · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Service record · Ancilla</PageTitle>
+
+@if (BadLink is not null)
+{
+    <h1>Service record</h1>
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 
 <div class="page-head">
     <div>
         <h1>Service record</h1>
-        <p>Lifetime matchmade stats.</p>
+        <p>@(IsOther ? $"{Name}'s lifetime matchmade stats." : "Lifetime matchmade stats.")</p>
     </div>
     <div class="head-actions">
-        @if (Session.ServiceRecordFetchedAt is { } at && _sr is not null)
+        @* Only once there's a record to compare: a player with none gets the error instead. *@
+        @if (IsOther && _sr is not null)
+        {
+            <a class="compare-link" href="@PlayerComparison.Link([Session.Xuid, Player!.Xuid])">Compare with you</a>
+        }
+        @if (Player?.ServiceRecordFetchedAt is { } at && _sr is not null)
         {
             <span class="muted updated">Updated @at.ToString("HH:mm")</span>
         }
@@ -41,7 +54,7 @@ else if (_sr is { } sr)
                 @Fmt.N(sr.Wins) wins · @Fmt.N(sr.Losses) losses@(sr.Ties > 0 ? $" · {Fmt.N(sr.Ties)} ties" : "")@(noResult > 0 ? $" · {Fmt.N(noResult)} left early" : "")
             </span></div>
         <div class="tile"><span class="label">Win rate</span><span class="value">@Fmt.Pct(played == 0 ? 0 : 100.0 * sr.Wins / played)</span>
-            <span class="note">Wins out of every match@(noResult > 0 ? ", including ones you left" : "")</span></div>
+            <span class="note">Wins out of every match@(noResult > 0 ? $", including ones {You} left" : "")</span></div>
         <div class="tile"><span class="label">Time played</span><span class="value">@Fmt.Duration(sr.TimePlayed)</span></div>
         <div class="tile"><span class="label">K/D</span><span class="value">@c.KillDeathRatio.ToString("F2")</span>
             <span class="note">@Fmt.N(c.Kills) kills, @Fmt.N(c.Deaths) deaths</span></div>
@@ -100,7 +113,7 @@ else if (_sr is { } sr)
         <section class="card">
             <div class="card-head">
                 <h2 class="section-title">Most earned medals</h2>
-                <a class="card-link" href="stats/medals">All medals &rarr;</a>
+                <a class="card-link" href="@Link("stats/medals")">All medals &rarr;</a>
             </div>
             <div class="top-medals">
                 @foreach (var m in c.Medals.OrderByDescending(m => m.Count).Take(12))
@@ -217,7 +230,7 @@ else if (_loading)
     </section>
     <section class="card" aria-hidden="true"><Skeleton Lines="3" /></section>
     <section class="card" aria-hidden="true"><Skeleton Lines="4" /></section>
-    <p class="visually-hidden" role="status">Loading your service record…</p>
+    <p class="visually-hidden" role="status">Loading @Your service record…</p>
 }
 
 @code {
@@ -265,9 +278,12 @@ else if (_loading)
     private bool _loading;
     private string? _error;
 
-    protected override Task OnInitializedAsync()
+    protected override Task LoadPlayerAsync()
     {
         _filter = Session.StatsFilter;
+        _sr = null;
+        _ranked = null;
+        _modes = null;
         return LoadAsync(false);
     }
 
@@ -278,29 +294,32 @@ else if (_loading)
     {
         var version = ++_loadVersion;
         var filter = _filter;
+        var player = Player!;
         _loading = true;
         _error = null;
         if (refresh) _ranked = null;
         _modes = null;
         try
         {
-            var sr = await Session.GetServiceRecordAsync(filter, refresh);
+            var sr = await player.GetServiceRecordAsync(filter, refresh);
             if (version != _loadVersion) return;
             _sr = sr;
             _loading = false;   // the rest fills in behind the main figures
             StateHasChanged();
             var book = Session.GetMedalBookAsync();
-            var ranked = Session.GetRankedAsync();
+            var ranked = player.GetRankedAsync();
             try { _book = await book; } catch (HttpRequestException) { _bookFailed = true; }
             StateHasChanged();
-            _ranked = await ranked;
+            var r = await ranked;
+            if (version != _loadVersion) return;
+            _ranked = r;
             StateHasChanged();
-            var modes = await Session.GetModeRecordsAsync(filter);
+            var modes = await player.GetModeRecordsAsync(filter);
             if (version == _loadVersion) _modes = modes;
         }
         catch (Exception ex)
         {
-            if (version == _loadVersion) _error = SignIn.Explain(ex);
+            if (version == _loadVersion) _error = Explain(ex);
         }
         finally
         {
@@ -348,14 +367,14 @@ else if (_loading)
             new("Teamwork",
             [
                 new("Assists", c.Assists),
-                new("Callout assists", c.CalloutAssists, Note: "Enemies you marked that a teammate killed"),
+                new("Callout assists", c.CalloutAssists, Note: "Marked enemies a teammate then killed"),
                 new("EMP assists", c.EmpAssists),
             ]),
             new("Vehicles",
             [
                 new("Vehicles destroyed", c.VehicleDestroys),
                 new("Hijacks", c.Hijacks),
-                new("Driver assists", c.DriverAssists, Note: "Kills by passengers while you drive"),
+                new("Driver assists", c.DriverAssists, Note: "Kills by passengers while driving"),
             ]),
             new("Score and objectives",
             [

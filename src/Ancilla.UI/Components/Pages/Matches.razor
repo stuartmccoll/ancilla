@@ -1,13 +1,21 @@
 @page "/matches"
+@page "/players/{Xuid}/matches"
 @implements IDisposable
-@inject HaloSession Session
+@inherits PlayerPage
 
-<PageTitle>Matches · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Matches · Ancilla</PageTitle>
+
+@if (BadLink is not null || S is null)
+{
+    <h1>Matches</h1>
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 
 <div class="page-head">
     <div>
         <h1>Matches</h1>
-        <p>Your recent games. Select one for the full scoreboard.</p>
+        <p>@Whose recent games. Select one for the full scoreboard.</p>
     </div>
     <div class="chips" role="group" aria-label="Match type">
         @foreach (var t in new[] { MatchHistoryType.Matchmaking, MatchHistoryType.Custom, MatchHistoryType.All })
@@ -17,9 +25,9 @@
     </div>
 </div>
 
-@if (S.Error is not null)
+@if (S.Failure is { } failure)
 {
-    <p class="error" role="alert">@S.Error</p>
+    <p class="error" role="alert">@Explain(failure)</p>
 }
 
 <div class="match-list">
@@ -27,7 +35,7 @@
     {
         var e = row.Entry;
         var info = e.MatchInfo;
-        <a class="match" href="matches/@e.MatchId">
+        <a class="match" href="@Link($"matches/{e.MatchId}")">
             <div class="thumb">
                 @if (row.Map?.ThumbnailUrl is { } thumb)
                 {
@@ -80,29 +88,30 @@
 {
     <p class="muted center">Loading matches…</p>
 }
-else if (S.Rows.Count == 0 && S.Error is null)
+else if (S.Rows.Count == 0 && S.Failure is null)
 {
     <p class="muted center">No matches found.</p>
 }
 else if (S.HasMore)
 {
-    <div class="center"><button class="secondary" @onclick="Session.LoadMoreMatchesAsync">Load 25 more</button></div>
+    <div class="center"><button class="secondary" @onclick="Player!.LoadMoreMatchesAsync">Load 25 more</button></div>
 }
 
 @code {
-    private MatchListState S => Session.Matches;
+    private MatchListState? S => Player?.Matches;
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized() => Session.MatchesChanged += OnChanged;
+
+    protected override async Task LoadPlayerAsync()
     {
-        Session.MatchesChanged += OnChanged;
-        if (S.Rows.Count == 0 && S.HasMore) await Session.LoadMoreMatchesAsync();
+        if (Player is { Matches: { Rows.Count: 0, HasMore: true } } p) await p.LoadMoreMatchesAsync();
     }
 
     private async Task SetTypeAsync(MatchHistoryType t)
     {
-        if (S.Type == t) return;
-        Session.SetMatchType(t);
-        await Session.LoadMoreMatchesAsync();
+        if (Player is not { } p || p.Matches.Type == t) return;
+        p.SetMatchType(t);
+        await p.LoadMoreMatchesAsync();
     }
 
     // Rows fill in from background tasks; throttle re-renders to one per frame-ish.

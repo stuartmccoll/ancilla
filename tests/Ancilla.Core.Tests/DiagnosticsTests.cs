@@ -15,6 +15,7 @@ public sealed class DiagnosticsTests : IDisposable
         var name = HaloDiagnostics.EndpointName($"https://halostats.svc.halowaypoint.com/hi/players/xuid({xuid})/matches?start=0&count=25");
         Assert.Equal("halostats/hi/players/xuid({xuid})/matches", name);
         Assert.Equal("halostats/hi/matches/{id}/stats", HaloDiagnostics.EndpointName($"https://halostats.svc.halowaypoint.com/hi/matches/{match}/stats"));
+        Assert.Equal("profile/users/gt({gamertag})", HaloDiagnostics.EndpointName("https://profile.svc.halowaypoint.com/users/gt(Kat%20B320)"));
     }
 
     [Fact]

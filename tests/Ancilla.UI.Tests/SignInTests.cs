@@ -162,7 +162,7 @@ public sealed class SignInTests : IDisposable
         await s.SignInAsync(new WaypointToken(_waypoint, interactive: true));
         TokenRunsOut();
 
-        var record = await s.GetServiceRecordAsync();
+        var record = await s.Mine.GetServiceRecordAsync();
 
         Assert.NotNull(record);
         Assert.False(s.Expired);
@@ -175,14 +175,14 @@ public sealed class SignInTests : IDisposable
     {
         var s = _h.NewSession();
         await s.SignInAsync(new WaypointToken(_waypoint, interactive: true));
-        await s.LoadMoreMatchesAsync();
-        var rows = s.Matches.Rows.Count;
+        await s.Mine.LoadMoreMatchesAsync();
+        var rows = s.Mine.Matches.Rows.Count;
         var changed = 0;
         s.Changed += () => changed++;
 
         TokenRunsOut();
         _waypoint.HasMicrosoftSession = false;   // Microsoft's session has gone too
-        await Assert.ThrowsAsync<HttpRequestException>(() => s.GetServiceRecordAsync(refresh: true));
+        await Assert.ThrowsAsync<HttpRequestException>(() => s.Mine.GetServiceRecordAsync(refresh: true));
 
         Assert.True(s.Expired);
         Assert.True(s.IsSignedIn);
@@ -191,8 +191,8 @@ public sealed class SignInTests : IDisposable
         // Signing in again as the same player carries on.
         Assert.True(await s.SignInAsync(new WaypointToken(_waypoint, interactive: true)));
         Assert.False(s.Expired);
-        Assert.Equal(rows, s.Matches.Rows.Count);
-        await s.GetServiceRecordAsync(refresh: true);
+        Assert.Equal(rows, s.Mine.Matches.Rows.Count);
+        await s.Mine.GetServiceRecordAsync(refresh: true);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class SignInTests : IDisposable
         TokenRunsOut();
         _waypoint.SilentFailure = new InvalidOperationException("web view crashed");
 
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => s.GetServiceRecordAsync(refresh: true));
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => s.Mine.GetServiceRecordAsync(refresh: true));
         Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
         Assert.True(s.Expired);
     }
@@ -213,7 +213,7 @@ public sealed class SignInTests : IDisposable
     {
         var s = await _h.SignedInAsync();
         _h.Halo.AcceptedToken = Fresh;
-        await Assert.ThrowsAsync<HttpRequestException>(() => s.GetServiceRecordAsync(refresh: true));
+        await Assert.ThrowsAsync<HttpRequestException>(() => s.Mine.GetServiceRecordAsync(refresh: true));
         Assert.True(s.Expired);
         Assert.Equal(0, _waypoint.SilentSignIns);
 
@@ -226,14 +226,15 @@ public sealed class SignInTests : IDisposable
     public async Task Signing_in_as_someone_else_after_expiry_starts_afresh()
     {
         var s = await _h.SignedInAsync();
-        await s.LoadMoreMatchesAsync();
+        await s.Mine.LoadMoreMatchesAsync();
         _h.Halo.AcceptedToken = Fresh;
-        await Assert.ThrowsAsync<HttpRequestException>(() => s.GetServiceRecordAsync(refresh: true));
+        await Assert.ThrowsAsync<HttpRequestException>(() => s.Mine.GetServiceRecordAsync(refresh: true));
         Assert.True(s.Expired);
 
         // Another account (the fake answers users/me with the same player, so pretend by signing out first).
         await s.SignOutAsync();
         Assert.False(s.Expired);
-        Assert.Empty(s.Matches.Rows);
+        await s.SignInAsync(Fresh);
+        Assert.Empty(s.Mine.Matches.Rows);
     }
 }

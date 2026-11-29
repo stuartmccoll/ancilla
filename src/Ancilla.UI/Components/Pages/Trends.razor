@@ -1,13 +1,21 @@
 @page "/matches/trends"
 @page "/trends"
-@inject HaloSession Session
+@page "/players/{Xuid}/matches/trends"
+@inherits PlayerPage
 
-<PageTitle>Trends · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Trends · Ancilla</PageTitle>
+
+@if (BadLink is not null)
+{
+    <h1>Trends</h1>
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 
 <div class="page-head">
     <div>
         <h1>Trends</h1>
-        <p>How your recent PvP games have gone, oldest on the left. Select a point to open that match.</p>
+        <p>How @Your recent PvP games have gone, oldest on the left. Select a point to open that match.</p>
     </div>
 </div>
 
@@ -69,7 +77,7 @@
                 <h2>K/D by match</h2>
                 <MatchChart Title="K/D by match, with a rolling average" Columns="_columns!" Series="_kdSeries!" RefLine="1"
                             YFormat='v => v.ToString("0.#")' />
-                <p class="hint">The line is your K/D over the previous @RollingWindow games. The grey line marks 1.0.</p>
+                <p class="hint">The line is @Your K/D over the previous @RollingWindow games. The grey line marks 1.0.</p>
             </section>
 
             <section class="card">
@@ -78,7 +86,7 @@
                 {
                     <MatchChart Title="Kills above or below what the matchmaker expected" Columns="_columns!" Series="_perfSeries!"
                                 YFormat='v => v.ToString("+0;-0;0")' Empty="No skill data for these games." />
-                    <p class="hint">How many more (or fewer) kills you got than the matchmaker predicted for a player of your skill in that lobby.</p>
+                    <p class="hint">How many more (or fewer) kills @You got than the matchmaker predicted for a player of @Your skill in that lobby.</p>
                 }
                 else
                 {
@@ -129,27 +137,32 @@ else if (!_loading && _error is null)
     private List<ChartColumn>? _columns, _csrColumns;
     private List<ChartSeries>? _kdSeries, _perfSeries, _csrSeries;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task LoadPlayerAsync()
+    {
+        _points = null;
+        return LoadAsync();
+    }
 
     private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
     private Task SetTypeAsync(MatchHistoryType t) { _type = t; return LoadAsync(); }
-    private Task RefreshAsync() { Session.ForgetHistory(); return LoadAsync(); }
+    private Task RefreshAsync() { Player?.ForgetHistory(); return LoadAsync(); }
 
     private async Task LoadAsync()
     {
-        if (_loading) return;
+        if (_loading || Player is not { } player) return;
         _loading = true;
         _error = null;
         _status = "Loading match history…";
         try
         {
-            var recent = await Session.GetRecentMatchesAsync(_type, _range, (done, total) =>
+            var recent = await player.GetRecentMatchesAsync(_type, _range, (done, total) =>
             {
                 _status = $"Loading match {done} of {total}…";
                 _ = InvokeAsync(StateHasChanged);
             });
+            if (player != Player) return;
 
-            var xuid = Session.Xuid;
+            var xuid = player.Xuid;
             var points = new List<Point>();
             _pveSkipped = 0;
             foreach (var m in recent.Reverse())   // oldest first, left to right
@@ -170,6 +183,7 @@ else if (!_loading && _error is null)
                 names[p.M.Entry.MatchId] = $"{Fmt.Outcome(p.Me.Outcome)} · {mode?.PublicName ?? "Unknown mode"} on {map?.PublicName ?? "unknown map"}";
             }
 
+            if (player != Player) return;
             _points = points;
             _columns = points.Select(p => Column(p, names)).ToList();
             _kdSeries =
@@ -181,7 +195,8 @@ else if (!_loading && _error is null)
             _status = "Loading skill data…";
             StateHasChanged();
 
-            var skills = await Session.GetSkillsAsync(points.Select(p => p.M.Entry.MatchId));
+            var skills = await player.GetSkillsAsync(points.Select(p => p.M.Entry.MatchId));
+            if (player != Player) return;
             foreach (var p in points) p.Skill = skills.GetValueOrDefault(p.M.Entry.MatchId);
 
             _perfSeries =
@@ -204,22 +219,24 @@ else if (!_loading && _error is null)
         }
         catch (Exception ex)
         {
-            _error = SignIn.Explain(ex);
+            if (player == Player) _error = Explain(ex);
         }
         finally
         {
             _loading = false;
+            // The page moved to another player while this one loaded.
+            if (player != Player) _ = InvokeAsync(LoadAsync);
         }
     }
 
-    private static ChartColumn Column(Point p, Dictionary<string, string> names)
+    private ChartColumn Column(Point p, Dictionary<string, string> names)
     {
         var e = p.M.Entry;
         return new ChartColumn(
             Title: Fmt.When(e.MatchInfo.StartTime),
             AxisLabel: e.MatchInfo.StartTime.ToLocalTime().ToString("d MMM"),
             Note: $"{names.GetValueOrDefault(e.MatchId)} · {p.S.Kills}/{p.S.Deaths}/{p.S.Assists}",
-            Href: $"matches/{e.MatchId}");
+            Href: Link($"matches/{e.MatchId}"));
     }
 
     /// <summary>K/D over the previous N games (total kills / total deaths), once at least half a window exists.</summary>

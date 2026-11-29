@@ -84,15 +84,12 @@ public sealed class LocalData(ArchiveStore archive, SnapshotStore snapshots, Fil
     /// <returns>The names of anything that couldn't be deleted (a file in use, say). Empty when it all went.</returns>
     public async Task<IReadOnlyList<string>> EraseAsync(HaloSession session)
     {
-        var sync = session.BackgroundSync;
+        var syncs = session.BackgroundSyncs;
         await session.SignOutAsync();
         waypoint.StaySignedIn = false;
-        // A check for new matches that was running finishes before the archive goes, so it can't make it again.
-        if (sync is not null)
-        {
-            try { await sync; }
-            catch (Exception) { /* it only matters that it has stopped */ }
-        }
+        // Checks for new matches that were running finish before the archive goes, so they can't make it again.
+        try { await Task.WhenAll(syncs); }
+        catch (Exception) { /* it only matters that they have stopped */ }
 
         var failed = new List<string>();
         void Try(string name, Action delete)

@@ -1,14 +1,20 @@
 @page "/matches/{MatchId}/timeline"
+@page "/players/{Xuid}/matches/{MatchId}/timeline"
 @using Ancilla.Theater
-@inject HaloSession Session
+@inherits PlayerPage
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<PageTitle>Timeline · @(_mode?.PublicName ?? "Match") · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)Timeline · @(_mode?.PublicName ?? "Match") · Ancilla</PageTitle>
 
-<p class="back"><a href="@($"matches/{MatchId}")">&larr; Match</a></p>
+<p class="back"><a href="@Link($"matches/{MatchId}")">&larr; Match</a></p>
 
 <h1>Match timeline</h1>
+@if (BadLink is not null)
+{
+    <p class="error" role="alert">@BadLink</p>
+    return;
+}
 @if (_match is { } m)
 {
     <p class="muted">@(_mode?.PublicName ?? "Match") · @(_map?.PublicName ?? "Unknown map") · @Fmt.When(m.MatchInfo.StartTime)</p>
@@ -104,7 +110,7 @@ else
                     <select @bind="_mapFocus" @bind:after="Unpin">
                         <option value="-1">everyone</option>
                         @for (var k = 0; k < t.Teams.Count; k++) { <option value="@(TeamFocus + k)">@Fmt.TeamName(t.Teams[k]) team</option> }
-                        @foreach (var p in t.Players) { <option value="@p.Index">@Name(p.Index)</option> }
+                        @foreach (var p in t.Players) { <option value="@p.Index">@PlayerName(p.Index)</option> }
                     </select>
                 </label>
             </div>
@@ -139,7 +145,7 @@ else
                             <tbody>
                                 @foreach (var (d, _) in died)
                                 {
-                                    <tr><td class="l">@Fmt.Clock(d.TimeMs)</td><td class="l">@Name(d.Player)</td><td class="l">@(d.Killer is { } k ? Name(k) : "—")</td>
+                                    <tr><td class="l">@Fmt.Clock(d.TimeMs)</td><td class="l">@PlayerName(d.Player)</td><td class="l">@(d.Killer is { } k ? PlayerName(k) : "—")</td>
                                         <td>@Across(d.At)</td><td>@Down(d.At)</td><td>@Degrees(d.AngleOff)</td></tr>
                                 }
                             </tbody>
@@ -181,7 +187,7 @@ else
                             <tbody>
                                 @foreach (var (d, _) in kills)
                                 {
-                                    <tr><td class="l">@Fmt.Clock(d.TimeMs)</td><td class="l">@Name(d.Killer!.Value)</td><td class="l">@Name(d.Player)</td>
+                                    <tr><td class="l">@Fmt.Clock(d.TimeMs)</td><td class="l">@PlayerName(d.Killer!.Value)</td><td class="l">@PlayerName(d.Player)</td>
                                         <td>@Across(d.KillerAt!.Value)</td><td>@Down(d.KillerAt.Value)</td><td>@Across(d.At)</td><td>@Down(d.At)</td><td>@Degrees(d.AngleOff)</td></tr>
                                 }
                             </tbody>
@@ -249,7 +255,7 @@ else
                         <ul class="roster" aria-label="Each player's state at the time shown">
                             @foreach (var tr in pb.Tracks)
                             {
-                                <li data-player="@tr.Player"><span class="key @TeamClass(tr.Player)"></span>@Name(tr.Player) <span class="state"></span></li>
+                                <li data-player="@tr.Player"><span class="key @TeamClass(tr.Player)"></span>@PlayerName(tr.Player) <span class="state"></span></li>
                             }
                         </ul>
                     </div>
@@ -261,7 +267,7 @@ else
                         <summary>Show as table</summary>
                         <div class="scroll">
                             <table>
-                                <thead><tr><th class="l">Time</th>@foreach (var tr in pb.Tracks.Where(x => InFocus(x.Player))) { <th class="l">@Name(tr.Player)</th> }</tr></thead>
+                                <thead><tr><th class="l">Time</th>@foreach (var tr in pb.Tracks.Where(x => InFocus(x.Player))) { <th class="l">@PlayerName(tr.Player)</th> }</tr></thead>
                                 <tbody>
                                     @for (var f = 0; f < pb.Frames; f += 30_000 / pb.StepMs)
                                     {
@@ -287,7 +293,7 @@ else
                         {
                             <rect class="@($"objective team{TeamIndex(o.Team)}")" x="@Fmt.Css(o.At.X - 1)" y="@Fmt.Css(o.At.Y - 1)" width="2" height="2"
                                   transform="@($"rotate(45 {Fmt.Css(o.At.X)} {Fmt.Css(o.At.Y)})")">
-                                <title>@Fmt.Clock(o.TimeMs) @Name(o.Player)</title>
+                                <title>@Fmt.Clock(o.TimeMs) @PlayerName(o.Player)</title>
                             </rect>
                         }
                     </svg>
@@ -302,7 +308,7 @@ else
                             <tbody>
                                 @foreach (var o in objectives)
                                 {
-                                    <tr><td class="l">@Fmt.Clock(o.TimeMs)</td><td class="l">@Name(o.Player)</td><td>@Across(o.At)</td><td>@Down(o.At)</td></tr>
+                                    <tr><td class="l">@Fmt.Clock(o.TimeMs)</td><td class="l">@PlayerName(o.Player)</td><td>@Across(o.At)</td><td>@Down(o.At)</td></tr>
                                 }
                             </tbody>
                         </table>
@@ -326,10 +332,10 @@ else
             <tbody>
                 @foreach (var s in t.Summaries.OrderBy(s => t.Players[s.Player].Team).ThenByDescending(s => s.Kills))
                 {
-                    <tr class="@(t.Players[s.Player].Xuid == Session.Xuid ? "me" : "")">
-                        <td class="l"><span class="key @TeamClass(s.Player)"></span>@Name(s.Player)@(t.Players[s.Player].LateJoiner ? " (joined late)" : "")</td>
+                    <tr class="@(t.Players[s.Player].Xuid == Player?.Xuid ? "me" : "")">
+                        <td class="l"><span class="key @TeamClass(s.Player)"></span>@PlayerName(s.Player)@(t.Players[s.Player].LateJoiner ? " (joined late)" : "")</td>
                         <td>@s.Kills</td><td>@s.Deaths</td><td>@s.LongestStreak</td><td>@s.Traded</td><td>@s.Revenge</td>
-                        <td class="l">@(s.Nemesis is { } ne ? Name(ne) : "—")</td><td>@s.Objectives</td>
+                        <td class="l">@(s.Nemesis is { } ne ? PlayerName(ne) : "—")</td><td>@s.Objectives</td>
                         @if (t.HasPositions) { <td>@(s.KillDistance is { } kd ? kd.ToString("N0") : "—")</td> }
                     </tr>
                 }
@@ -342,7 +348,7 @@ else
         <label class="filter">Show
             <select @bind="_feedPlayer">
                 <option value="-1">everyone</option>
-                @foreach (var p in t.Players) { <option value="@p.Index">@Name(p.Index)</option> }
+                @foreach (var p in t.Players) { <option value="@p.Index">@PlayerName(p.Index)</option> }
             </select>
         </label>
         <table class="feed">
@@ -353,10 +359,10 @@ else
                     <tr>
                         <td class="l">@Fmt.Clock(f.TimeMs)</td>
                         <td class="l">
-                            <span class="key @TeamClass(f.Player)"></span>@Name(f.Player)
+                            <span class="key @TeamClass(f.Player)"></span>@PlayerName(f.Player)
                             @switch (f.Kind)
                             {
-                                case FeedKind.Kill: <span> killed </span>@if (f.Other is { } v) { <span class="key @TeamClass(v)"></span>@Name(v) } else { <span>a bot or another player</span> } break;
+                                case FeedKind.Kill: <span> killed </span>@if (f.Other is { } v) { <span class="key @TeamClass(v)"></span>@PlayerName(v) } else { <span>a bot or another player</span> } break;
                                 case FeedKind.Death: <span class="muted"> died (no killer recorded: a suicide, or killed by a bot)</span> break;
                                 case FeedKind.Medal: <span class="muted"> earned a medal</span> break;
                                 case FeedKind.Objective: <span class="muted"> @FlagText(f.Flag)</span> break;
@@ -412,7 +418,7 @@ else
     private string Mark(Layer layer, int index) => _hot == (layer, index) ? "mark hot" : "mark";
 
     private string DeathSummary(MatchTimeline t, DeathPoint d) =>
-        $"{Fmt.Clock(d.TimeMs)}: " + (d.Killer is { } k ? $"{Name(k)} killed {Name(d.Player)}" : $"{Name(d.Player)} died");
+        $"{Fmt.Clock(d.TimeMs)}: " + (d.Killer is { } k ? $"{PlayerName(k)} killed {PlayerName(d.Player)}" : $"{PlayerName(d.Player)} died");
 
     // The kill-feed line for a death: the killer's kill 0–5 ms before it, with its medals.
     private static FeedEntry? KillOf(MatchTimeline t, DeathPoint d) =>
@@ -444,21 +450,21 @@ else
             <div class="tip-title">
                 @if (d.Killer is { } k)
                 {
-                    <span class="key @TeamClass(k)"></span>@Name(k) <span class="muted">killed</span> <span class="key @TeamClass(d.Player)"></span>@Name(d.Player)
+                    <span class="key @TeamClass(k)"></span>@PlayerName(k) <span class="muted">killed</span> <span class="key @TeamClass(d.Player)"></span>@PlayerName(d.Player)
                 }
                 else
                 {
-                    <span class="key @TeamClass(d.Player)"></span>@Name(d.Player) <span class="muted">died: no killer recorded (a suicide, or killed by a bot)</span>
+                    <span class="key @TeamClass(d.Player)"></span>@PlayerName(d.Player) <span class="muted">died: no killer recorded (a suicide, or killed by a bot)</span>
                 }
             </div>
             @if (kill is not null)
             {
-                <div>@($"{Name(kill.Player)}'s {Ordinal(StreakAt(t, kill))} kill of that life")</div>
+                <div>@($"{PlayerName(kill.Player)}'s {Ordinal(StreakAt(t, kill))} kill of that life")</div>
                 @if (kill.MedalNameIds.Count > 0) { <div>Medals: @string.Join(", ", kill.MedalNameIds.Select(MedalName))</div> }
             }
             @if (d.AngleOff is { } a)
             {
-                <div>@Name(d.Player) @(a < 45 ? "was facing the killer" : a > 135 ? "had their back to the killer" : "was side-on to the killer") (@Degrees(a) off)</div>
+                <div>@PlayerName(d.Player) @(a < 45 ? "was facing the killer" : a > 135 ? "had their back to the killer" : "was side-on to the killer") (@Degrees(a) off)</div>
             }
         </div>
     };
@@ -509,7 +515,7 @@ else
         {
             stepMs = pb.StepMs,
             durationMs = t.DurationMs,
-            players = pb.Tracks.Select(x => new { player = x.Player, team = Team(x.Player), name = Name(x.Player), x = x.X10, y = x.Y10, yaw = x.Yaw, alive = x.Alive }),
+            players = pb.Tracks.Select(x => new { player = x.Player, team = Team(x.Player), name = PlayerName(x.Player), x = x.X10, y = x.Y10, yaw = x.Yaw, alive = x.Alive }),
             kills = t.Deaths.Where(d => d.Killer is not null).Select(d => new
             {
                 t = d.TimeMs, player = d.Killer!.Value, other = d.Player, team = Team(d.Killer.Value),
@@ -532,7 +538,9 @@ else
         ? "The floor is the map's own walkable area (from its Forge navmesh), darker where it's higher."
         : "Grey shows where players went.";
 
-    protected override async Task OnParametersSetAsync()
+    protected override string? LoadKey => MatchId;
+
+    protected override async Task LoadPlayerAsync()
     {
         _match = null; _timeline = null; _error = null; _canRetry = false; _loading = false;
         if (!HaloIds.IsGuid(MatchId)) { _error = "That isn't a valid match link."; return; }
@@ -553,8 +561,8 @@ else
         try
         {
             _timeline = await Session.GetTimelineAsync(MatchId, (done, total) => InvokeAsync(() => { (_done, _total) = (done, total); StateHasChanged(); }));
-            // The map starts on the signed-in player when they're in the match.
-            _mapFocus = _timeline.Players.FirstOrDefault(p => p.Xuid is not null && p.Xuid == Session.Xuid)?.Index ?? -1;
+            // The map starts on the player whose history this came from (you, unless the address names someone), when they're in it.
+            _mapFocus = _timeline.Players.FirstOrDefault(p => p.Xuid is not null && p.Xuid == Player?.Xuid)?.Index ?? -1;
         }
         catch (UnfinishedFilmException)
         {
@@ -572,7 +580,7 @@ else
         finally { _loading = false; }
     }
 
-    private string Name(int player) => _timeline?.Players[player].Gamertag ?? "";
+    private string PlayerName(int player) => _timeline?.Players[player].Gamertag ?? "";
 
     private string TeamClass(int player) =>
         _timeline is { } t ? $"team{Math.Max(0, t.Teams.ToList().IndexOf(t.Players[player].Team))}" : "";

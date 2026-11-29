@@ -233,7 +233,7 @@ public sealed class MatchesPageTests : ComponentTest
     public async Task An_empty_history_says_so()
     {
         await SignInAsync();
-        Session.SetMatchType(MatchHistoryType.Local);
+        Session.Mine.SetMatchType(MatchHistoryType.Local);
         var cut = Render<Matches>();
         cut.WaitForAssertion(() => Assert.Contains("No matches found.", cut.Markup), Wait);
     }
@@ -268,7 +268,7 @@ public sealed class MatchDetailPageTests : ComponentTest
 
         // Other players link to head-to-head; your own row is highlighted, not linked.
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("a.name"), a => a.TextContent == "Kat B320"), Wait);
-        Assert.Equal($"matches/players/{Kat.Xuid}", cut.FindAll("a.name").Single(a => a.TextContent == "Kat B320").GetAttribute("href"));
+        Assert.Equal($"players/{Kat.Xuid}", cut.FindAll("a.name").Single(a => a.TextContent == "Kat B320").GetAttribute("href"));
         var mine = cut.Find("tr.me");
         Assert.Equal("Noble Six", mine.QuerySelector(".name")!.TextContent);
         Assert.Null(mine.QuerySelector("a"));
@@ -466,7 +466,7 @@ public sealed class PlayerPagesTests : ComponentTest
         var names = cut.FindAll("a.who span").Select(s => s.TextContent).ToList();
         Assert.DoesNotContain("Noble Six", names);
         Assert.Contains("Thel Vadam", names);
-        Assert.Equal($"matches/players/{Kat.Xuid}?range=100", cut.FindAll("a.who").First(a => a.TextContent.Contains("Kat B320")).GetAttribute("href"));
+        Assert.Equal($"players/{Kat.Xuid}/versus?range=100", cut.FindAll("a.who").First(a => a.TextContent.Contains("Kat B320")).GetAttribute("href"));
     }
 
     [Theory]
@@ -516,7 +516,7 @@ public sealed class SettingsPageTests : ComponentTest
     public async Task Shows_what_the_archive_holds_and_where()
     {
         await SignInAsync();
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         var cut = Render<Settings>();
         Assert.Equal("Settings", cut.Find("h1").TextContent);
         Assert.Equal(H.Archive.DisplayPath, cut.Find("section[aria-labelledby=archive-h] code.path").TextContent);
@@ -527,7 +527,7 @@ public sealed class SettingsPageTests : ComponentTest
     public async Task Loading_older_matches_reports_what_was_added()
     {
         await SignInAsync();
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         var cut = Render<Settings>();
         Click(cut, "button", "Load older matches");
         cut.WaitForAssertion(() => Assert.Contains($"{H.World.Games.Count} are stored", cut.Find("#archive-status").TextContent), Wait);
@@ -538,7 +538,7 @@ public sealed class SettingsPageTests : ComponentTest
     public async Task Loading_older_matches_shows_its_progress_in_the_match_archive_card()
     {
         await SignInAsync();
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         H.Halo.Latency = TimeSpan.FromMilliseconds(20);   // slow enough to watch it go
         var cut = Render<Settings>();
 
@@ -555,7 +555,7 @@ public sealed class SettingsPageTests : ComponentTest
     public async Task Exports_hand_the_file_to_the_browser()
     {
         await SignInAsync();
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         var cut = Render<Settings>();
         Click(cut, "button", "Export as CSV");
         var call = JSInterop.Invocations["ancillaDownload"].Single();
@@ -571,7 +571,7 @@ public sealed class SettingsPageTests : ComponentTest
         await SignInAsync();
         var export = new SavedExport();
         Services.AddSingleton<UI.Services.IFileExport>(export);
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         var cut = Render<Settings>();
         Click(cut, "button", "Export as JSON");
         cut.WaitForAssertion(() => Assert.EndsWith("matches to ~/Downloads/ancilla-matches.json.", cut.Find("#archive-status").TextContent), Wait);
@@ -618,7 +618,7 @@ public sealed class SettingsDataTests : ComponentTest
     public async Task Lists_what_is_stored_without_the_home_folder()
     {
         await SignInAsync();
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
         var cut = Render<Settings>();
         var rows = cut.FindAll("table.stored tbody th").Select(th => th.ChildNodes[0].TextContent).ToList();
         Assert.Equal(["Match archive", "Theater films", "Log files", "Settings", "Sign-in", "Theme"], rows);
@@ -661,8 +661,8 @@ public sealed class SettingsDataTests : ComponentTest
     {
         Theme.Saved = "halo";
         await SignInAsync();
-        await Session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
-        if (Session.BackgroundSync is { } sync) await sync;
+        await Session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        if (Session.Mine.BackgroundSync is { } sync) await sync;
         var cut = Render<Settings>();
         Assert.Empty(cut.FindAll("#delete-confirm"));
 

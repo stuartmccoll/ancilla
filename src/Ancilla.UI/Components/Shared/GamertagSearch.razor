@@ -1,0 +1,69 @@
+@inject HaloSession Session
+
+@* Finds a player by gamertag and hands them to the page. The gamertag goes only to Halo's profile service. *@
+<form class="gt-search" role="search" @onsubmit="SearchAsync" aria-label="@Label">
+    <label for="@Id">@Label</label>
+    <div class="row">
+        <input id="@Id" type="search" @bind="_text" @bind:event="oninput" maxlength="@MaxInput"
+               autocomplete="off" spellcheck="false" placeholder="Gamertag" aria-describedby="@(Id)-result" />
+        <button type="submit" disabled="@(_searching || string.IsNullOrWhiteSpace(_text))">@Button</button>
+    </div>
+    <p id="@(Id)-result" class="@(_failed ? "error" : "hint")" role="status">@_message</p>
+</form>
+
+@code {
+    /// <summary>The field's label.</summary>
+    [Parameter] public string Label { get; set; } = "Find a player by gamertag";
+    [Parameter] public string Button { get; set; } = "Find";
+    /// <summary>The input's id, unique on the page.</summary>
+    [Parameter] public string Id { get; set; } = "gamertag-search";
+    /// <summary>Called with the player found. Not called when nobody has the gamertag.</summary>
+    [Parameter] public EventCallback<UserProfile> OnFound { get; set; }
+
+    // Room for a pasted gamertag with spaces either side, which are trimmed.
+    private const int MaxInput = HaloIds.MaxGamertagLength + 8;
+
+    private string _text = "";
+    private string? _message;
+    private bool _failed;
+    private bool _searching;
+
+    private async Task SearchAsync()
+    {
+        var wanted = _text.Trim();
+        if (_searching || wanted.Length == 0) return;
+        if (!HaloIds.IsGamertag(wanted))
+        {
+            (_message, _failed) = ("Gamertags have only letters, numbers and spaces, and sometimes a # and digits at the end.", true);
+            return;
+        }
+
+        _searching = true;
+        (_message, _failed) = ("Searching…", false);
+        try
+        {
+            if (await Session.FindPlayerAsync(wanted) is { } player)
+            {
+                (_message, _failed) = (null, false);
+                _text = "";
+                await OnFound.InvokeAsync(player);
+            }
+            else
+            {
+                // Newer gamertags are only found with their suffix.
+                (_message, _failed) = (wanted.Contains('#')
+                    ? $"Nobody has the gamertag \"{wanted}\"."
+                    : $"Nobody has the gamertag \"{wanted}\". If it ends in a # and digits, include those too.", true);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // Its message holds the URL, gamertag and all, so it isn't shown.
+            (_message, _failed) = ("The search didn't work. Try again in a moment.", true);
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+}

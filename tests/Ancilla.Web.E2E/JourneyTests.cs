@@ -32,7 +32,7 @@ public sealed class JourneyTests(AppFixture app)
     }
 
     [Fact]
-    public async Task From_the_match_list_to_a_scoreboard_to_a_head_to_head()
+    public async Task From_the_match_list_to_a_scoreboard_to_another_players_pages()
     {
         var page = await app.NewPageAsync();
         await page.OpenAsync("");
@@ -44,12 +44,62 @@ public sealed class JourneyTests(AppFixture app)
         await Expect(page.Locator("main h1")).ToHaveTextAsync("Slayer");
         await Expect(page.Locator(".team-name")).ToHaveTextAsync(["Eagle", "Cobra"]);
 
+        // A name on the scoreboard opens that player's overview, with their own tabs.
         await page.GetByRole(AriaRole.Link, new() { Name = "Kat B320" }).ClickAsync();
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("Kat B320");
+        await Expect(page.Locator(".player-name")).ToHaveTextAsync("Kat B320");
+        await Expect(page).ToHaveTitleAsync("Kat B320 · Ancilla");
+        var tabs = page.Locator(".player-bar nav.tabs");
+        await Expect(tabs.Locator("a[aria-current=page]")).ToHaveTextAsync("Overview");
+
+        await tabs.GetByRole(AriaRole.Link, new() { Name = "Service record" }).ClickAsync();
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("Service record");
+        await Expect(page).ToHaveTitleAsync("Kat B320 · Service record · Ancilla");
+
+        await tabs.GetByRole(AriaRole.Link, new() { Name = "Head-to-head" }).ClickAsync();
         await Expect(page.Locator(".vs-head")).ToContainTextAsync("Kat B320");
-        await Expect(page.Locator("nav.tabs a[aria-current=page]")).ToHaveTextAsync("Players");
+
+        await tabs.GetByRole(AriaRole.Link, new() { Name = "History" }).ClickAsync();
+        await Expect(page.Locator("main .page-head p")).ToHaveTextAsync("Kat B320's recent games. Select one for the full scoreboard.");
+
+        // One of her matches is shown from her side, still under her tabs.
+        await page.Locator("a.match").First.ClickAsync();
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("Slayer");
+        await Expect(page.Locator("tr.me")).ToContainTextAsync("Kat B320");
+        await Expect(tabs.Locator("a[aria-current=page]")).ToHaveTextAsync("History");
+        await page.Locator("p.back a").ClickAsync();
+
+        // Back to you lands on the same page of yours.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Back to you" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/matches$"));
+        await Expect(page.Locator("main .page-head p")).ToHaveTextAsync("Your recent games. Select one for the full scoreboard.");
+        await Expect(page.Locator(".player-bar")).ToHaveCountAsync(0);
 
         await page.GoBackAsync();
-        await Expect(page.Locator("main h1")).ToHaveTextAsync("Slayer");
+        await Expect(page.Locator(".player-name")).ToHaveTextAsync("Kat B320");
+    }
+
+    [Fact]
+    public async Task From_a_head_to_head_to_a_comparison_then_add_and_remove_players()
+    {
+        var page = await app.NewPageAsync();
+        await page.OpenAsync($"players/{Spartans.Carter.Xuid}/versus");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Compare your whole service records" }).ClickAsync();
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("Compare players");
+        var heads = page.Locator("thead .who span");
+        await Expect(heads).ToHaveTextAsync(["You", "Carter A259"]);
+        await Expect(page.Locator("nav.tabs a[aria-current=page]")).ToHaveTextAsync("Players");
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add Kat B320" }).ClickAsync();
+        await Expect(heads).ToHaveTextAsync(["You", "Carter A259", "Kat B320"]);
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($"players={Spartans.NobleSix.Xuid},{Spartans.Carter.Xuid},{Spartans.Kat.Xuid}$"));
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove Carter A259 from the comparison" }).ClickAsync();
+        await Expect(heads).ToHaveTextAsync(["You", "Kat B320"]);
+        await Expect(page.Locator("td.best").First).ToBeVisibleAsync();
+
+        await page.GoBackAsync();
+        await Expect(heads).ToHaveTextAsync(["You", "Carter A259", "Kat B320"]);
     }
 
     [Fact]

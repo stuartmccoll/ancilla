@@ -61,8 +61,8 @@ public sealed class LocalDataTests : IDisposable
     private async Task<HaloSession> FilledAsync()
     {
         var session = await _h.SignedInAsync();
-        await session.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
-        if (session.BackgroundSync is { } sync) await sync;
+        await session.Mine.GetRecentMatchesAsync(MatchHistoryType.Matchmaking, 5);
+        if (session.Mine.BackgroundSync is { } sync) await sync;
         var film = _h.Films.MatchDir(_h.World.Games[0].Id);
         Directory.CreateDirectory(film);
         File.WriteAllBytes(Path.Combine(film, "chunk000-type1.zlib"), new byte[1024]);

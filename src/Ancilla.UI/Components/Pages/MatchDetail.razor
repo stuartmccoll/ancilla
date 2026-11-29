@@ -1,11 +1,17 @@
 @page "/matches/{MatchId}"
-@inject HaloSession Session
+@page "/players/{Xuid}/matches/{MatchId}"
+@inherits PlayerPage
 
-<PageTitle>@(_mode?.PublicName ?? "Match") · Ancilla</PageTitle>
+<PageTitle>@(TitlePrefix)@(_mode?.PublicName ?? "Match") · Ancilla</PageTitle>
 
-<p class="back"><a href="matches">&larr; Matches</a></p>
+<p class="back"><a href="@Link("matches")">&larr; Matches</a></p>
 
-@if (_error is not null)
+@if (BadLink is not null)
+{
+    <h1>Match</h1>
+    <p class="error" role="alert">@BadLink</p>
+}
+else if (_error is not null)
 {
     <p class="error" role="alert">@_error</p>
 }
@@ -16,7 +22,8 @@ else if (_match is not { } m)
 else
 {
     var info = m.MatchInfo;
-    var me = m.Players.FirstOrDefault(p => p.Xuid == Session.Xuid);
+    // The player whose history this came from: you, or the one in the address.
+    var me = m.Players.FirstOrDefault(p => p.Xuid == Player?.Xuid);
     var mine = me?.Stats?.CoreStats;
 
     <header class="hero" style="@(_map?.HeroUrl is { } hero ? $"background-image:url('{hero}')" : "")">
@@ -77,7 +84,7 @@ else
                     <div class="perf-item">
                         <span class="label">Team MMR</span>
                         <span class="perf-val">@string.Join(" vs ", mmrs.OrderBy(t => t.Key == sk.TeamId.ToString() ? 0 : 1).Select(t => t.Value.ToString("N0")))</span>
-                        <span class="muted">your team first</span>
+                        <span class="muted">@Your team first</span>
                     </div>
                 }
                 @if (IsRankedMatch(sk))
@@ -93,14 +100,14 @@ else
                     </div>
                 }
             </div>
-            <p class="hint">"Expected" is what the matchmaker predicted for a player of your skill in this lobby.</p>
+            <p class="hint">"Expected" is what the matchmaker predicted for a player of @Your skill in this lobby.</p>
         </section>
     }
 
     @if (_book is not null && mine is { Medals.Count: > 0 })
     {
         <section class="card">
-            <h2>Your medals</h2>
+            <h2>@Whose medals</h2>
             <div class="medals">
                 @foreach (var md in mine.Medals.OrderByDescending(x => _book.ById.GetValueOrDefault(x.NameId)?.DifficultyIndex ?? 0).ThenByDescending(x => x.Count))
                 {
@@ -116,7 +123,7 @@ else
     <section class="card timeline-link">
         <h2>Timeline</h2>
         <p>Who killed whom and when, the medals each kill earned, team kills minute by minute and where players died, from the match's Theater film.</p>
-        <p><a href="@($"matches/{MatchId}/timeline")">Open the timeline &rarr;</a></p>
+        <p><a href="@Link($"matches/{MatchId}/timeline")">Open the timeline &rarr;</a></p>
     </section>
 
     <h2 class="section-title">Scoreboard</h2>
@@ -144,16 +151,17 @@ else
                         {
                             var s = p.Stats?.CoreStats;
                             var user = p.Xuid is { } x ? _users?.GetValueOrDefault(x) : null;
-                            <tr class="@(p.Xuid == Session.Xuid ? "me" : "")">
+                            <tr class="@(p.Xuid == Player?.Xuid ? "me" : "")">
                                 <td class="player">
                                     <span class="who">
                                         @if (user?.Gamerpic?.Small is { } pic)
                                         {
                                             <img src="@pic" alt="" width="24" height="24" loading="lazy" />
                                         }
-                                        @if (p.Xuid is { } px && px != Session.Xuid)
+                                        @if (p.Xuid is { } px && px != Player?.Xuid)
                                         {
-                                            <a class="name" href="matches/players/@px" title="Head-to-head">@(user?.Gamertag ?? "Player")</a>
+                                            @* You go to your own Home; anyone else to their pages. *@
+                                            <a class="name" href="@(px == Session.Xuid ? "" : $"players/{px}")">@(user?.Gamertag ?? "Player")</a>
                                         }
                                         else
                                         {
@@ -188,7 +196,7 @@ else
 
     @if (me?.Stats is { } myStats)
     {
-        <h2 class="section-title">Your mode stats</h2>
+        <h2 class="section-title">@Whose mode stats</h2>
         <StatGroups Groups="myStats.ModeStats" ShowEmpty="true" />
     }
 }
@@ -203,7 +211,9 @@ else
     private IReadOnlyDictionary<string, UserProfile>? _users;
     private string? _error;
 
-    protected override async Task OnParametersSetAsync()
+    protected override string? LoadKey => MatchId;
+
+    protected override async Task LoadPlayerAsync()
     {
         _match = null; _map = _mode = _playlist = null; _skill = null; _users = null; _error = null;
         if (!HaloIds.IsGuid(MatchId))
@@ -211,25 +221,35 @@ else
             _error = "That isn't a valid match link.";
             return;
         }
+        var player = Player!;
+        var matchId = MatchId;
+        bool Current() => player == Player && matchId == MatchId;
         try
         {
-            var skill = Session.GetSkillAsync(MatchId);
+            var skill = player.GetSkillAsync(MatchId);
             var book = Session.GetMedalBookAsync();
-            _match = await Session.GetMatchAsync(MatchId);
-            var info = _match.MatchInfo;
+            var match = await Session.GetMatchAsync(MatchId);
+            if (!Current()) return;
+            _match = match;
+            var info = match.MatchInfo;
             var map = Session.GetMapAsync(info.MapVariant);
             var mode = Session.GetModeAsync(info.UgcGameVariant);
             var playlist = Session.GetPlaylistAsync(info.Playlist);
-            var users = Session.GetUsersAsync(_match.Players.Select(p => p.Xuid).OfType<string>());
+            var users = Session.GetUsersAsync(match.Players.Select(p => p.Xuid).OfType<string>());
             StateHasChanged();
-            (_map, _mode, _playlist) = (await map, await mode, await playlist);
-            _users = await users;
-            _skill = await skill;
+            var assets = (await map, await mode, await playlist);
+            var names = await users;
+            var sk = await skill;
+            if (!Current()) return;
+            (_map, _mode, _playlist) = assets;
+            _users = names;
+            _skill = sk;
             try { _book = await book; } catch (HttpRequestException) { }
         }
         catch (Exception ex)
         {
-            _error = SignIn.Explain(ex);
+            // The match request's address has only the match ID in it, so its message can show as it is.
+            if (Current()) _error = SignIn.Explain(ex);
         }
     }
 

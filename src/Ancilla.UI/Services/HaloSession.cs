@@ -43,12 +43,15 @@ public sealed class MatchListState
     public int NextStart { get; set; }
     public bool HasMore { get; set; } = true;
     public bool Loading { get; set; }
-    public string? Error { get; set; }
+    /// <summary>Why the last page didn't load, or null. Pages explain it; the message can hold the request URL.</summary>
+    public Exception? Failure { get; set; }
 }
 
 /// <summary>
 /// Per-browser-session state (Blazor Server scopes services to the circuit): the signed-in
-/// player's client and their data. Data that's the same for everyone and never changes
+/// player's client, and through <see cref="Player"/> the data of any player looked at, theirs
+/// included (<see cref="Mine"/>). Things only the signed-in player can see (progress, snapshots,
+/// backfill and export) stay here, on the session. Data that's the same for everyone and never changes
 /// (finished matches, maps, medals) goes through the shared <see cref="HaloCache"/>.
 /// The token lives only inside the client object, in server memory.
 /// </summary>
@@ -57,7 +60,7 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
 {
     private readonly ConcurrentDictionary<string, Task<MatchTimeline>> _timelines = new();
     // The ranked-playlist list isn't discoverable by name without a version ID, so seed the common one.
-    private static readonly Dictionary<string, string> KnownPlaylists = new()
+    internal static readonly Dictionary<string, string> KnownPlaylists = new()
     {
         ["edfef3ac-9cbe-4fa2-b949-8f29deafd483"] = "Ranked Arena",
     };
@@ -67,17 +70,14 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     private const int MaxParallel = 8;
     private readonly SemaphoreSlim _throttle = new(MaxParallel);
     private int _waiting;
-    private readonly SemaphoreSlim _historyLock = new(1);
-    // History lists come from the archive. _fresh: lists already checked for new matches this session.
-    // _refresh: lists the user asked to re-check (see ForgetHistory).
-    private readonly HashSet<MatchHistoryType> _fresh = [];
-    private readonly HashSet<MatchHistoryType> _refresh = [];
+    // Players looked at this session, the signed-in one included, with when each was last asked for.
+    private readonly Dictionary<string, (PlayerData Data, long Used)> _players = [];
+    private readonly Lock _playersGate = new();
+    private long _playerTick;
+    /// <summary>How many other players' data is kept; past that, the least recently viewed is dropped.</summary>
+    public const int KeptPlayers = 10;
     private HaloWaypointClient? _client;
     private ISpartanTokenSource? _source;
-    private Task<ServiceRecord>? _serviceRecord;
-    // Filtered service records, keyed by (category, isRanked) for raw API calls.
-    private readonly ConcurrentDictionary<(int?, bool?), Task<ServiceRecord>> _filteredRecords = new();
-    private Task<IReadOnlyList<RankedPlaylist>>? _ranked;
     public const string UnnamedPlaylist = "Ranked playlist";
 
     public UserProfile? Me { get; private set; }
@@ -95,8 +95,6 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     public string? Notice { get; private set; }
 
     public ProgressReport? Report { get; set; }
-    /// <summary>When the service record was last fetched.</summary>
-    public DateTimeOffset? ServiceRecordFetchedAt { get; private set; }
     /// <summary>The Stats page's filter, kept for this session.</summary>
     public StatsFilter StatsFilter { get; set; } = new();
     /// <summary>The Medals page's own filter, kept for this session.</summary>
@@ -105,21 +103,19 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     public XpAverageWindow XpAverage { get; set; } = XpAverageWindow.Default;
     /// <summary>A manual XP-per-match figure, which overrides <see cref="XpAverage"/> when set.</summary>
     public double? XpOverride { get; set; }
-    public MatchListState Matches { get; private set; } = new();
 
-    /// <summary>Pass as the count to <see cref="GetRecentMatchesAsync"/> for everything in the archive, with no API paging.</summary>
+    /// <summary>Pass as the count to <see cref="PlayerData.GetRecentMatchesAsync"/> for everything in the archive, with no API paging.</summary>
     public const int AllStored = int.MaxValue;
     /// <summary>How 429 answers are backed off. Tests turn the waits down.</summary>
     public RetryPolicy Retry { get; set; } = RetryPolicy.Default;
-    /// <summary>The background check for new matches that most recently started, for tests to wait on.</summary>
-    public Task? BackgroundSync { get; private set; }
     /// <summary>The signed-in player's progress snapshots, kept in the archive.</summary>
     public ISnapshotStore Snapshots => archive.SnapshotsFor(Xuid);
 
     /// <summary>Raised on sign-in/out.</summary>
     public event Action? Changed;
-    /// <summary>Raised (possibly off the UI thread) whenever match rows load or fill in.</summary>
+    /// <summary>Raised (possibly off the UI thread) whenever match rows load or fill in, for any player.</summary>
     public event Action? MatchesChanged;
+    internal void RaiseMatchesChanged() => MatchesChanged?.Invoke();
 
     /// <summary>Requests waiting for one of the 8 slots, for the Diagnostics page.</summary>
     public int QueueLength => Volatile.Read(ref _waiting);
@@ -133,8 +129,51 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         finally { Interlocked.Decrement(ref _waiting); }
     }
 
+    /// <summary>Runs <paramref name="work"/> in one of the throttle's slots.</summary>
+    internal async Task<T> ThrottledAsync<T>(Func<Task<T>> work)
+    {
+        await EnterThrottleAsync();
+        try { return await work(); }
+        finally { _throttle.Release(); }
+    }
+
+    internal HaloCache Cache => cache;
+
     public HaloWaypointClient Client => _client ?? throw new InvalidOperationException("Not signed in.");
+    /// <summary>The signed-in player's XUID.</summary>
     public string Xuid => Me?.Xuid ?? throw new InvalidOperationException("Not signed in.");
+
+    /// <summary>
+    /// A player's data, the signed-in player's or anyone else's, kept until sign-out. Only the
+    /// <see cref="KeptPlayers"/> most recently viewed other players are kept, so viewing lots of
+    /// players doesn't keep growing memory; one dropped is fetched afresh when viewed again.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="xuid"/> isn't an XUID.</exception>
+    public PlayerData Player(string xuid)
+    {
+        HaloIds.RequireXuid(xuid);
+        var me = Xuid;
+        lock (_playersGate)
+        {
+            var data = _players.TryGetValue(xuid, out var kept) ? kept.Data : new PlayerData(this, archive, xuid, isMine: xuid == me);
+            _players[xuid] = (data, ++_playerTick);
+            if (_players.Count - (_players.ContainsKey(me) ? 1 : 0) > KeptPlayers)
+            {
+                var oldest = _players.Where(p => p.Key != me).MinBy(p => p.Value.Used).Key;
+                _players.Remove(oldest);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>The signed-in player's data.</summary>
+    public PlayerData Mine => Player(Xuid);
+
+    /// <summary>Every player's most recent background check for new matches, for erasing to wait on.</summary>
+    internal IReadOnlyList<Task> BackgroundSyncs
+    {
+        get { lock (_playersGate) return [.. _players.Values.Select(p => p.Data.BackgroundSync).OfType<Task>()]; }
+    }
 
     // ---- Sign-in -------------------------------------------------------------------
 
@@ -260,261 +299,10 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         Method = null;
         Expired = false;
         Report = null;
-        _fresh.Clear();
-        _refresh.Clear();
-        _serviceRecord = null;
-        _filteredRecords.Clear();
-        _ranked = null;
-        Matches = new();
+        lock (_playersGate) _players.Clear();
     }
 
-    // ---- Player data (per session, refreshable) ----------------------------------------
-
-    public Task<ServiceRecord> GetServiceRecordAsync(bool refresh = false)
-    {
-        if (refresh || _serviceRecord is null || _serviceRecord.IsFaulted)
-        {
-            _serviceRecord = Client.GetServiceRecordAsync(Xuid);
-            ServiceRecordFetchedAt = DateTimeOffset.Now;
-            _ranked = null;
-        }
-        return _serviceRecord;
-    }
-
-    /// <summary>
-    /// The service record narrowed by <paramref name="filter"/>. PvP is everything minus Firefight,
-    /// because the API can filter to one mode category but not exclude one.
-    /// </summary>
-    public async Task<ServiceRecord> GetServiceRecordAsync(StatsFilter filter, bool refresh = false)
-    {
-        if (refresh)
-        {
-            _filteredRecords.Clear();
-            _ = GetServiceRecordAsync(true);   // also refreshes ranked CSR, which hangs off the full record
-        }
-        if (filter == StatsFilter.Everything) return await GetServiceRecordAsync();
-        var ranked = filter.IsRanked;
-        return filter.Scope switch
-        {
-            StatsScope.All => await RawRecord(null, ranked),
-            StatsScope.Firefight => await RawRecord(GameVariantCategories.Firefight, ranked),
-            _ => ServiceRecordMath.Subtract(
-                ranked is null ? await GetServiceRecordAsync() : await RawRecord(null, ranked),
-                await RawRecord(GameVariantCategories.Firefight, ranked),
-                "PveStats"),
-        };
-    }
-
-    /// <summary>
-    /// One record per game mode in <paramref name="filter"/>, for modes with matches. Cached with
-    /// the other filtered records, so <see cref="GetServiceRecordAsync(StatsFilter, bool)"/> with
-    /// refresh clears them too.
-    /// </summary>
-    public async Task<IReadOnlyList<ModeRecord>> GetModeRecordsAsync(StatsFilter filter)
-    {
-        IEnumerable<int> categories = filter.Scope switch
-        {
-            StatsScope.Firefight => [GameVariantCategories.Firefight],
-            StatsScope.PvP => GameVariantCategories.PvP,
-            _ => [.. GameVariantCategories.PvP, GameVariantCategories.Firefight],
-        };
-        var results = await Task.WhenAll(categories.Select(async c =>
-        {
-            await EnterThrottleAsync();
-            try { return new ModeRecord(c, await RawRecord(c, filter.IsRanked)); }
-            catch (HttpRequestException) { return null; }   // one missing mode shouldn't hide the rest
-            finally { _throttle.Release(); }
-        }));
-        return results.OfType<ModeRecord>().Where(m => m.Record.MatchesCompleted > 0).ToList();
-    }
-
-    private Task<ServiceRecord> RawRecord(int? category, bool? isRanked)
-    {
-        var key = (category, isRanked);
-        if (_filteredRecords.TryGetValue(key, out var t) && !t.IsFaulted) return t;
-        return _filteredRecords[key] = Client.GetServiceRecordAsync(Xuid, category, isRanked);
-    }
-
-    /// <summary>CSR for every playlist in the service record that turns out to be ranked.</summary>
-    public Task<IReadOnlyList<RankedPlaylist>> GetRankedAsync()
-    {
-        if (_ranked is null || _ranked.IsFaulted) _ranked = LoadRankedAsync();
-        return _ranked;
-    }
-
-    private async Task<IReadOnlyList<RankedPlaylist>> LoadRankedAsync()
-    {
-        var sr = await GetServiceRecordAsync();
-        var ids = (sr.Subqueries?.PlaylistAssetIds ?? []).Concat(KnownPlaylists.Keys).Where(HaloIds.IsGuid).Distinct().ToList();
-        var client = Client;
-        var xuid = Xuid;
-        var results = await Task.WhenAll(ids.Select(async id =>
-        {
-            await EnterThrottleAsync();
-            try
-            {
-                var r = await client.GetPlaylistCsrAsync(id, xuid);
-                var csr = r.Value.FirstOrDefault(v => v.ResultCode == 0)?.Result;
-                return csr is null ? null : new RankedPlaylist(id, _playlistNames.GetValueOrDefault(id, UnnamedPlaylist), csr);
-            }
-            catch (HttpRequestException) { return null; }   // unranked playlists answer 400/404
-            finally { _throttle.Release(); }
-        }));
-        var ranked = results.OfType<RankedPlaylist>().ToList();
-
-        // Playlist names can only be looked up with a version ID, which comes from match history.
-        // Check the most recent matchmade games (pages the Matches section shares) for unnamed ones.
-        var unnamed = ranked.Where(r => r.Name == UnnamedPlaylist).Select(r => r.PlaylistId).ToHashSet();
-        if (unnamed.Count > 0)
-        {
-            try
-            {
-                var refs = (await GetHistoryAsync(MatchHistoryType.Matchmaking, 100))
-                    .Select(e => e.MatchInfo.Playlist)
-                    .Where(p => p is not null && unnamed.Contains(p.AssetId))
-                    .DistinctBy(p => p!.AssetId);
-                await Task.WhenAll(refs.Select(p => GetPlaylistAsync(p)));
-                ranked = ranked.Select(r => r with { Name = _playlistNames.GetValueOrDefault(r.PlaylistId, UnnamedPlaylist) }).ToList();
-            }
-            catch (HttpRequestException) { }   // names are a nicety
-        }
-        return ranked;
-    }
-
-    /// <summary>
-    /// The most recent <paramref name="count"/> matches with their scoreboards, newest first. They come
-    /// from the local archive, and only what it's missing is fetched: after a restart, matches already
-    /// stored need no API calls (new ones are looked for in the background; call
-    /// <see cref="ForgetHistory"/> to wait for that instead). <see cref="AllStored"/> returns everything
-    /// stored, using the API only to fill an empty archive. <paramref name="progress"/> gets (done, total).
-    /// </summary>
-    public async Task<IReadOnlyList<RecentMatch>> GetRecentMatchesAsync(MatchHistoryType type, int count, Action<int, int>? progress = null)
-    {
-        var storedOnly = count == AllStored;
-        var entries = await GetHistoryAsync(type, count, storedOnly);
-        var done = 0;
-        var results = await Task.WhenAll(entries.Select(async e =>
-        {
-            await EnterThrottleAsync();
-            try { return new RecentMatch(e, await GetMatchAsync(e.MatchId)); }
-            catch (HttpRequestException) { return null; }
-            finally
-            {
-                _throttle.Release();
-                progress?.Invoke(Interlocked.Increment(ref done), entries.Count);
-            }
-        }));
-        return results.OfType<RecentMatch>().ToList();
-    }
-
-    /// <summary>Skill results (expected kills/deaths, CSR) for several matches, keyed by match ID.</summary>
-    public async Task<IReadOnlyDictionary<string, MatchSkill>> GetSkillsAsync(IEnumerable<string> matchIds)
-    {
-        var pairs = await Task.WhenAll(matchIds.Distinct().Select(async id =>
-        {
-            await EnterThrottleAsync();
-            try { return (id, skill: await GetSkillAsync(id)); }
-            finally { _throttle.Release(); }
-        }));
-        return pairs.Where(p => p.skill is not null).ToDictionary(p => p.id, p => p.skill!);
-    }
-
-    /// <summary>Makes the next load check the API for new matches and wait for the answer, rather than doing it in the background.</summary>
-    public void ForgetHistory()
-    {
-        _fresh.Clear();
-        _refresh.UnionWith(Enum.GetValues<MatchHistoryType>());
-    }
-
-    private const int PageSize = 25;
-
-    /// <summary>
-    /// The newest <paramref name="count"/> history entries from the archive. Anything the archive lacks is
-    /// paged in from the API first: new matches (found by paging from the top until a known one turns up),
-    /// then older ones, which is also how <see cref="BackfillAsync"/> reaches past the first 200.
-    /// <paramref name="storedOnly"/> never pages older matches, so it can't walk the whole history.
-    /// </summary>
-    private async Task<List<MatchHistoryEntry>> GetHistoryAsync(MatchHistoryType type, int count, bool storedOnly = false,
-        Action<int>? progress = null, CancellationToken ct = default)
-    {
-        var xuid = Xuid;
-        var client = Client;
-        await _historyLock.WaitAsync(ct);   // two pages loading at once mustn't interleave pages
-        try
-        {
-            var stored = archive.CountHistory(xuid, type);
-            if (!_fresh.Contains(type))
-            {
-                var mustWait = _refresh.Contains(type) || stored == 0 || (!storedOnly && stored < count && !archive.IsComplete(xuid, type));
-                _fresh.Add(type);
-                if (mustWait)
-                {
-                    _refresh.Remove(type);
-                    await SyncNewAsync(client, xuid, type, storedOnly ? PageSize : count, ct);
-                }
-                else
-                {
-                    BackgroundSync = Task.Run(() => SyncInBackgroundAsync(client, xuid, type), CancellationToken.None);
-                }
-            }
-            while (!storedOnly && !archive.IsComplete(xuid, type) && (stored = archive.CountHistory(xuid, type)) < count)
-            {
-                ct.ThrowIfCancellationRequested();
-                var page = await Retry.RunAsync(() => client.GetMatchHistoryAsync(xuid, stored, PageSize, type, ct), ct);
-                archive.PutHistory(xuid, type, page.Results);
-                if (page.ResultCount < PageSize) archive.SetComplete(xuid, type, true);
-                progress?.Invoke(archive.CountHistory(xuid, type));
-                if (page.ResultCount == 0) break;
-            }
-            return archive.GetHistory(xuid, type, count).ToList();
-        }
-        finally
-        {
-            _historyLock.Release();
-        }
-    }
-
-    /// <summary>
-    /// Pages from the newest match until one the archive already has turns up, or the end of history. An
-    /// empty archive stops once <paramref name="limit"/> matches are in, so a first load isn't the whole history.
-    /// </summary>
-    private async Task SyncNewAsync(HaloWaypointClient client, string xuid, MatchHistoryType type, int limit, CancellationToken ct)
-    {
-        var wasEmpty = archive.CountHistory(xuid, type) == 0;
-        var fetched = 0;
-        for (var start = 0; ; start += PageSize)
-        {
-            var page = await Retry.RunAsync(() => client.GetMatchHistoryAsync(xuid, start, PageSize, type, ct), ct);
-            var known = page.Results.Any(e => archive.HasHistory(xuid, type, e.MatchId));
-            archive.PutHistory(xuid, type, page.Results);
-            fetched += page.Results.Count;
-            if (page.ResultCount < PageSize) { archive.SetComplete(xuid, type, true); return; }
-            if (known || (wasEmpty && fetched >= limit)) return;
-        }
-    }
-
-    private async Task SyncInBackgroundAsync(HaloWaypointClient client, string xuid, MatchHistoryType type)
-    {
-        try
-        {
-            await _historyLock.WaitAsync();
-            try { await SyncNewAsync(client, xuid, type, PageSize, CancellationToken.None); }
-            finally { _historyLock.Release(); }
-
-            // Scoreboards for what turned up, so the next load has them. The newest few are enough: older
-            // gaps are what Backfill is for.
-            var missing = archive.GetHistory(xuid, type, 50).Where(e => !archive.HasMatch(e.MatchId)).ToList();
-            await Task.WhenAll(missing.Select(async e =>
-            {
-                await EnterThrottleAsync();
-                try { await GetMatchAsync(e.MatchId); }
-                catch (Exception) { /* fetched when it's asked for */ }
-                finally { _throttle.Release(); }
-            }));
-        }
-        catch (Exception) { /* a background check that fails (offline, signed out) just tries again next session */ }
-        finally { MatchesChanged?.Invoke(); }
-    }
+    // ---- Backfill (the signed-in player's whole history) ------------------------------
 
     /// <summary>What <see cref="BackfillAsync"/> found.</summary>
     public sealed record BackfillResult(int Matches, int Added, int ScoreboardsFetched);
@@ -527,9 +315,10 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     public async Task<BackfillResult> BackfillAsync(Action<string>? progress = null, CancellationToken ct = default)
     {
         var xuid = Xuid;
+        var mine = Mine;
         var before = archive.CountHistory(xuid, MatchHistoryType.All);
         foreach (var type in new[] { MatchHistoryType.Matchmaking, MatchHistoryType.All })
-            await GetHistoryAsync(type, AllStored, storedOnly: false,
+            await mine.GetHistoryAsync(type, AllStored, storedOnly: false,
                 n => progress?.Invoke($"Found {n:N0} {(type == MatchHistoryType.All ? "matches" : "matchmade matches")}…"), ct);
 
         var missing = archive.GetHistory(xuid, MatchHistoryType.All).Where(e => !archive.HasMatch(e.MatchId)).ToList();
@@ -558,7 +347,7 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         await Task.WhenAll(ranked.Select(async id =>
         {
             await EnterThrottleAsync();
-            try { ct.ThrowIfCancellationRequested(); await GetSkillAsync(id); }
+            try { ct.ThrowIfCancellationRequested(); await mine.GetSkillAsync(id); }
             finally
             {
                 _throttle.Release();
@@ -580,66 +369,6 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
 
     /// <summary>The player's stored matches as flat rows, for export.</summary>
     public IReadOnlyList<ArchiveRow> ExportRows() => archive.Rows(Xuid);
-
-    public void SetMatchType(MatchHistoryType type)
-    {
-        Matches = new MatchListState { Type = type };
-        MatchesChanged?.Invoke();
-    }
-
-    public async Task LoadMoreMatchesAsync()
-    {
-        var s = Matches;
-        if (s.Loading || !s.HasMore) return;
-        s.Loading = true;
-        s.Error = null;
-        MatchesChanged?.Invoke();
-        try
-        {
-            var page = await Client.GetMatchHistoryAsync(Xuid, s.NextStart, 25, s.Type);
-            var rows = page.Results.Select(e => new MatchRow(e)).ToList();
-            s.Rows.AddRange(rows);
-            s.NextStart += page.ResultCount;
-            s.HasMore = page.ResultCount == 25;
-            foreach (var row in rows) _ = FillRowAsync(row);
-        }
-        catch (Exception ex)
-        {
-            s.Error = ex.Message;
-        }
-        finally
-        {
-            s.Loading = false;
-            MatchesChanged?.Invoke();
-        }
-    }
-
-    private async Task FillRowAsync(MatchRow row)
-    {
-        await EnterThrottleAsync();
-        try
-        {
-            var info = row.Entry.MatchInfo;
-            var map = GetMapAsync(info.MapVariant);
-            var mode = GetModeAsync(info.UgcGameVariant);
-            var playlist = GetPlaylistAsync(info.Playlist);
-            var stats = GetMatchAsync(row.Entry.MatchId);
-            row.Map = await map;
-            row.Mode = await mode;
-            row.Playlist = await playlist;
-            var m = await stats;
-            var me = m.Players.FirstOrDefault(p => p.Xuid == Me?.Xuid);
-            row.Mine = me?.Stats?.CoreStats;
-            row.ScoreLine = ScoreLine(m, me);
-        }
-        catch (Exception) { /* the row just stays without details */ }
-        finally
-        {
-            row.Loaded = true;
-            _throttle.Release();
-            MatchesChanged?.Invoke();
-        }
-    }
 
     /// <summary>"50–43" (your team first) for team games, "3rd" for free-for-all.</summary>
     public static string? ScoreLine(MatchStats m, MatchPlayer? me)
@@ -735,42 +464,24 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     // ---- Shared, immutable data (cached for everyone) ---------------------------------
 
     /// <summary>A scoreboard: from memory, else the archive, else the API (and then kept in both).</summary>
-    public Task<MatchStats> GetMatchAsync(string matchId)
+    public Task<MatchStats> GetMatchAsync(string matchId) => GetMatchAsync(matchId, keep: true);
+
+    /// <summary>
+    /// A scoreboard, from memory, else the archive, else the API. It goes into the archive only when
+    /// <paramref name="keep"/> is true: another player's history shouldn't leave a record on disk.
+    /// </summary>
+    internal async Task<MatchStats> GetMatchAsync(string matchId, bool keep)
     {
         var client = Client;
-        return cache.GetOrAddAsync($"match:{matchId}", async () =>
+        var archived = false;
+        var match = await cache.GetOrAddAsync($"match:{matchId}", async () =>
         {
-            if (archive.GetMatch(matchId) is { } stored) return stored;
-            var match = await Retry.RunAsync(() => client.GetMatchStatsAsync(matchId));
-            archive.PutMatch(match);
-            return match;
+            if (archive.GetMatch(matchId) is { } stored) { archived = true; return stored; }
+            return await Retry.RunAsync(() => client.GetMatchStatsAsync(matchId));
         });
-    }
-
-    public async Task<MatchSkill?> GetSkillAsync(string matchId)
-    {
-        var xuid = Xuid;
-        try
-        {
-            var client = Client;
-            return await cache.GetOrAddAsync($"skill:{matchId}:{xuid}", async () =>
-            {
-                if (archive.TryGetSkill(xuid, matchId, out var stored)) return stored;   // null: known to have none
-                MatchSkill? skill;
-                try
-                {
-                    skill = (await Retry.RunAsync(() => client.GetMatchSkillAsync(matchId, [xuid]))).Value
-                        .FirstOrDefault(v => v.ResultCode == 0)?.Result;
-                }
-                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { skill = null; }   // no skill data for this match
-                // Matches without a result (Firefight, custom games) are remembered so they aren't asked about
-                // again, unless the match is recent: it may just not have one yet.
-                if (skill is not null || archive.GetMatch(matchId) is { } m && m.MatchInfo.EndTime < DateTimeOffset.UtcNow.AddHours(-2))
-                    archive.PutSkill(xuid, matchId, skill);
-                return skill;
-            });
-        }
-        catch (HttpRequestException) { return null; }   // e.g. custom games have no skill data
+        // It may have come from memory, fetched for someone else's history, so check before keeping it.
+        if (keep && !archived && !archive.HasMatch(matchId)) archive.PutMatch(match);
+        return match;
     }
 
     public Task<UgcAsset?> GetMapAsync(AssetRef? a) => GetUgcAsync("map", a, Client.GetMapAsync);
@@ -799,6 +510,8 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or TaskCanceledException) { return null; }
     }
+
+    internal string PlaylistName(string playlistId) => _playlistNames.GetValueOrDefault(playlistId, UnnamedPlaylist);
 
     public async Task<UgcAsset?> GetPlaylistAsync(AssetRef? a)
     {
@@ -858,5 +571,29 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
             catch (HttpRequestException) { /* fall back to showing no gamertag */ }
         }
         return _users;
+    }
+
+    /// <summary>
+    /// Looks a player up by gamertag, ignoring case and spaces at either end. Null when nobody has
+    /// it or it can't be a gamertag. Other failures throw <see cref="HttpRequestException"/>, whose
+    /// message holds the gamertag: show your own message, not that one.
+    /// </summary>
+    public async Task<UserProfile?> FindPlayerAsync(string gamertag)
+    {
+        var wanted = gamertag.Trim();
+        if (!HaloIds.IsGamertag(wanted)) return null;
+        var classic = HaloIds.ClassicGamertag(wanted);
+        var known = _users.Values.FirstOrDefault(u => string.Equals(u.Gamertag, wanted, StringComparison.OrdinalIgnoreCase)
+                                                      || string.Equals(u.Gamertag, classic, StringComparison.OrdinalIgnoreCase));
+        if (known is not null) return known;
+
+        // The log never sees what was searched for: endpoint names drop it, and URLs are cut to the host.
+        UserProfile found;
+        try { found = await ThrottledAsync(() => Client.GetUserByGamertagAsync(wanted)); }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return null; }
+        if (!HaloIds.IsXuid(found.Xuid)) return null;
+        _users[found.Xuid] = found;
+        diagnostics.Redactor.Register(found.Gamertag);
+        return found;
     }
 }

@@ -85,7 +85,7 @@ public sealed class DesktopSignInTests : ComponentTest
 
         H.Halo.AcceptedToken = Fresh;
         _waypoint.HasMicrosoftSession = false;
-        await Assert.ThrowsAsync<HttpRequestException>(() => Session.GetServiceRecordAsync(refresh: true));
+        await Assert.ThrowsAsync<HttpRequestException>(() => Session.Mine.GetServiceRecordAsync(refresh: true));
 
         cut.WaitForAssertion(() => Assert.Contains("Your sign-in has run out", cut.Find("section.signin p.expired").TextContent), Wait);
         Assert.Empty(cut.FindAll("#body"));
@@ -108,7 +108,7 @@ public sealed class DesktopSignInTests : ComponentTest
         // A refresh mid-session, too.
         H.Halo.AcceptedToken = Fresh;
         _waypoint.Cookie = Fresh;
-        await Session.GetServiceRecordAsync(refresh: true);
+        await Session.Mine.GetServiceRecordAsync(refresh: true);
         OnRenderer(cut, () => cut.Find(".user-btn").Click());
 
         foreach (var secret in new[] { Spartans.Token["v4=".Length..], Fresh["v4=".Length..] })
