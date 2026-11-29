@@ -133,6 +133,10 @@ public sealed partial class FakeHalo
             "profile.svc.halowaypoint.com" when path == "/users" =>
                 Ok(q["xuids"].Split(',').Select(x => Spartans.All.FirstOrDefault(s => s.Xuid == x))
                     .OfType<Spartans.Spartan>().Select(HaloWorld.Profile).ToList()),
+            "profile.svc.halowaypoint.com" when GamertagPath().Match(path) is { Success: true } gt =>
+                Spartans.All.FirstOrDefault(s => string.Equals(s.Gamertag, gt.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) is { } found
+                    ? Ok(HaloWorld.Profile(found))
+                    : Status(HttpStatusCode.NotFound),
 
             "settings.svc.halowaypoint.com" when FlightPath().IsMatch(path) => Ok(new FlightConfiguration(HaloWorld.Ids.Flight)),
 
@@ -239,6 +243,8 @@ public sealed partial class FakeHalo
             .GroupBy(p => Uri.UnescapeDataString(p[0]))
             .ToDictionary(g => g.Key, g => string.Join(",", g.Select(p => p.Length > 1 ? Uri.UnescapeDataString(p[1]) : "")));
 
+    [GeneratedRegex(@"^/users/gt\(([^)/]+)\)$")]
+    private static partial Regex GamertagPath();
     [GeneratedRegex(@"^/oban/flight-configurations/titles/hi/audiences/RETAIL/players/xuid\(\d+\)/active$")]
     private static partial Regex FlightPath();
     [GeneratedRegex(@"^/hi/players/xuid\((\d+)\)/Matchmade/servicerecord$")]

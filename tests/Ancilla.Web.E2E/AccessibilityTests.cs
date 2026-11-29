@@ -19,6 +19,7 @@ public sealed class AccessibilityTests(AppFixture app)
         $"players/{Spartans.Kat.Xuid}", $"players/{Spartans.Kat.Xuid}/stats/medals", $"players/{Spartans.Kat.Xuid}/matches",
         $"players/{Spartans.Kat.Xuid}/matches/trends", $"players/{Spartans.Kat.Xuid}/matches/insights", $"players/{Spartans.Carter.Xuid}/versus",
         $"players/{Spartans.Kat.Xuid}/stats", $"players/{Spartans.Kat.Xuid}/matches/{HaloWorld.Ids.Match(0)}",
+        $"players/compare?players={Spartans.NobleSix.Xuid},{Spartans.Kat.Xuid},{Spartans.Fred.Xuid},{Spartans.MissingInAction}",
     ];
 
     public static TheoryData<string, string> Cases()

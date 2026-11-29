@@ -468,6 +468,31 @@ public sealed class HaloSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Players_are_found_by_gamertag_and_remembered()
+    {
+        var s = await _h.SignedInAsync();
+        var fred = await s.FindPlayerAsync("  fred 104 ");
+        Assert.Equal((Fred.Xuid, "Fred 104"), (fred!.Xuid, fred.Gamertag));
+        Assert.Equal("Fred 104", (await s.GetUsersAsync([Fred.Xuid]))[Fred.Xuid].Gamertag);   // no second lookup
+        Assert.Same(fred, await s.FindPlayerAsync("FRED 104"));
+        Assert.Equal(1, Requests("/users/gt("));
+        Assert.Equal(0, Requests("/users?"));
+    }
+
+    [Fact]
+    public async Task Nobody_with_the_gamertag_is_null_and_other_failures_throw()
+    {
+        var s = await _h.SignedInAsync();
+        Assert.Null(await s.FindPlayerAsync("Prophet of Truth"));
+        Assert.Null(await s.FindPlayerAsync("Six)/../me"));      // not a gamertag: never sent
+        Assert.Null(await s.FindPlayerAsync("   "));
+        Assert.Equal(1, Requests("/users/gt("));
+
+        _h.Halo.Fail("/users/gt(");
+        await Assert.ThrowsAsync<HttpRequestException>(() => s.FindPlayerAsync("Prophet of Regret"));
+    }
+
+    [Fact]
     public async Task The_medal_book_serves_its_sheet_through_the_asset_cache()
     {
         var s = await _h.SignedInAsync();

@@ -162,7 +162,7 @@ tests in their own Ubuntu job.
 
 ## Pages
 
-Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Players · About · Settings, Diagnostics (from the user menu and the footer)
+Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Players (and Compare players) · About · Settings, Diagnostics (from the user menu and the footer)
 
 Another player's pages live under `/players/{xuid}`, with the same paths as yours: Overview
 (`/players/{xuid}`, their Home), Service record (`/stats`), Medals (`/stats/medals`), History
@@ -202,8 +202,13 @@ Another player's pages live under `/players/{xuid}`, with the same paths as your
   - win rate by team MMR gap, showing how much lobby balance decided your results
 - **Players**: everyone who's been in at least two of your last 50/100/200 games (or all stored ones), with your record
   with them as teammates and against them as opponents. Select a player for a head-to-head: per-game
-  averages side by side and the list of shared matches.
-- **Another player's pages**: select a name on any scoreboard, or a player in Players, to see their
+  averages side by side and the list of shared matches. Search for anyone else by gamertag (case doesn't
+  matter, and a newer gamertag needs its `#1234` suffix) to open their pages.
+- **Compare players** (`/players/compare?players={xuid},{xuid}`, from Players, a head-to-head or another
+  player's service record): up to 4 players' service records side by side, with the Stats page's filter.
+  Most figures are per match, and the best in each row is in bold. Add anyone by gamertag or pick people
+  from your recent games, and remove anyone.
+- **Another player's pages**: select a name on any scoreboard or a player in Players, or search for their gamertag on Players, to see their
   overview (Home without the Progress card), service record, medals, history, trends and insights,
   under their own tabs with **Back to you**. A match opened from their history shows their row, score
   line, medals and skill result, and its timeline starts on them.
@@ -343,6 +348,7 @@ response header.
 | Medal sprite sheet (16 columns) | `GET https://gamecms-hacs.svc.halowaypoint.com/hi/Waypoint/file/medals/images/medal_sheet_med.png` |
 | Career rank icons (`RankIcon` paths in the career track) | `GET https://gamecms-hacs.svc.halowaypoint.com/hi/images/file/{path}` |
 | Gamertags and gamerpics (batch) | `GET https://profile.svc.halowaypoint.com/users?xuids={xuid},{xuid},...` |
+| Find a player by gamertag (any case; 404 when nobody has it). Only the classic gamertag matches: a newer one's suffix goes on without its `#` (`name#1234` is `name1234`) | `GET https://profile.svc.halowaypoint.com/users/gt({gamertag})` |
 | Service tag* | `GET https://economy.svc.halowaypoint.com/hi/players/xuid({xuid})/customization/appearance` |
 | Theater film manifest (chunk list, blob prefix; used by Ancilla.Theater) | `GET https://discovery-infiniteugc.svc.halowaypoint.com/hi/films/matches/{matchId}/spectate` |
 | Map navmesh, for the timeline's floor plan (Forge maps only; deflate + Havok tagfile; public, sent without the token) | `GET https://blobs-infiniteugc.svc.halowaypoint.com/ugcstorage/map/{assetId}/{versionId}/navmesh.blob` (listed in the map's `Files`) |

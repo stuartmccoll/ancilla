@@ -48,6 +48,7 @@ public sealed class LayoutTests : ComponentTest
     [InlineData("matches/000ba771-0000-4000-8000-000000000001", "Matches", "History")]
     [InlineData("players", "Matches", "Players")]
     [InlineData("matches/players/123", "Matches", "Players")]
+    [InlineData("players/compare", "Matches", "Players")]
     [InlineData("medals", "Stats", "Medals")]
     [InlineData("stats", "Stats", "Service record")]
     public async Task The_current_section_and_tab_are_marked(string path, string section, string tab)

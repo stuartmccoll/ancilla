@@ -20,6 +20,8 @@ public sealed class SmokeTests(AppFixture app)
         { $"matches/{HaloWorld.Ids.Match(0)}", "Slayer" },
         { $"matches/{HaloWorld.Ids.Match(1)}/timeline", "Match timeline" },
         { $"matches/players/{Spartans.Carter.Xuid}", "" },
+        { "players/compare", "Compare players" },
+        { $"players/compare?players={Spartans.NobleSix.Xuid},{Spartans.Kat.Xuid},{Spartans.Fred.Xuid}", "Compare players" },
         // Another player's pages.
         { $"players/{Spartans.Kat.Xuid}", Spartans.Kat.Gamertag },
         { $"players/{Spartans.Kat.Xuid}/stats", "Service record" },

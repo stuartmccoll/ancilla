@@ -26,14 +26,15 @@ public sealed partial class HaloDiagnostics(Redactor? redactor = null, Diagnosti
     public DiagnosticLog? Log => log;
 
     /// <summary>
-    /// A name for a URL that holds no IDs: the service, then the path with GUIDs and XUIDs
-    /// swapped for placeholders, e.g. <c>halostats/hi/players/xuid({xuid})/matches</c>.
+    /// A name for a URL that holds no IDs: the service, then the path with GUIDs, XUIDs and
+    /// gamertags swapped for placeholders, e.g. <c>halostats/hi/players/xuid({xuid})/matches</c>.
     /// </summary>
     public static string EndpointName(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return "unknown";
         var host = uri.Host.Split('.')[0];
         var path = XuidSegment().Replace(uri.AbsolutePath, "xuid({xuid})");
+        path = GamertagSegment().Replace(path, "gt({gamertag})");
         path = GuidSegment().Replace(path, "{id}");
         return $"{host}{path}";
     }
@@ -64,6 +65,9 @@ public sealed partial class HaloDiagnostics(Redactor? redactor = null, Diagnosti
 
     [GeneratedRegex(@"xuid\([^)/]*\)", RegexOptions.IgnoreCase)]
     private static partial Regex XuidSegment();
+
+    [GeneratedRegex(@"gt\([^)/]*\)", RegexOptions.IgnoreCase)]
+    private static partial Regex GamertagSegment();
 
     [GeneratedRegex(@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
     private static partial Regex GuidSegment();

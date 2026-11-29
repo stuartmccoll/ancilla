@@ -86,7 +86,30 @@ public class HaloWaypointClientTests
         await Assert.ThrowsAsync<ArgumentException>(() => c.GetUsersAsync([NobleSix.Xuid, "Arbiter"]));
         await Assert.ThrowsAsync<ArgumentException>(() => c.GetFilmManifestJsonAsync("not-a-match"));
         await Assert.ThrowsAsync<ArgumentException>(() => c.GetCareerRankAsync(""));
+        await Assert.ThrowsAsync<ArgumentException>(() => c.GetUserByGamertagAsync("Six)/../me"));
+        await Assert.ThrowsAsync<ArgumentException>(() => c.GetUserByGamertagAsync("Six?xuids=1"));
         Assert.Empty(_halo.Requests);
+    }
+
+    [Fact]
+    public async Task Gamertags_are_looked_up_escaped_and_whatever_their_case()
+    {
+        var c = Client();
+        var kat = await c.GetUserByGamertagAsync("kat b320");
+        Assert.Equal((Kat.Xuid, Kat.Gamertag), (kat.Xuid, kat.Gamertag));
+        Assert.Equal("/users/gt(kat%20b320)", Assert.Single(_halo.Requests).Uri.AbsolutePath);
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => c.GetUserByGamertagAsync("Prophet of Truth"));
+        Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_newer_gamertags_suffix_is_sent_without_its_hash()
+    {
+        // The profile service only matches the classic form: "Name#1234" is "Name1234" there.
+        var kelly = await Client().GetUserByGamertagAsync("Kelly 0#87");
+        Assert.Equal(Kelly.Xuid, kelly.Xuid);
+        Assert.Equal("/users/gt(Kelly%20087)", Assert.Single(_halo.Requests).Uri.AbsolutePath);
     }
 
     [Theory]
