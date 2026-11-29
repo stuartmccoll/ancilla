@@ -1,0 +1,11 @@
+# How GitHub groups the merged pull requests in a release's generated notes (release.yml uses them).
+changelog:
+  categories:
+    - title: New and improved
+      labels: [enhancement, functional]
+    - title: Fixes
+      labels: [bug]
+    - title: Dependency updates
+      labels: [dependencies]
+    - title: Everything else
+      labels: ['*']

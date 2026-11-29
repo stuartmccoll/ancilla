@@ -10,6 +10,7 @@ If the site is hosted at a URL subpath, edit the absolute `/...` URLs in the HTM
 ## Key files
 - `favicon.svg` — simplified eye/orb geometry for tiny browser tabs; crisp vector (light variant).
 - `favicon.ico` — classic multi-size ICO (16, 32, 48).
+- `ancilla-app.ico` — Windows app icon (16, 32, 48, 64, 128, 256): the simplified 16–48 px icons and the full symbol from 64 px, as 32-bit bitmaps up to 64 px and PNG above. The installer (`installer/Ancilla.iss`) uses it.
 - `favicon-16x16.png`, `favicon-32x32.png`, `favicon-48x48.png` — deliberately simplified small-size icons. The 16px PNG/ICO entry is hand pixel-aligned for maximum legibility.
 - `favicon-64x64.png` through `favicon-512x512.png` — full Ancilla symbol on the light tile.
 - `ancilla-icon.svg` — full Ancilla symbol on a square tile.

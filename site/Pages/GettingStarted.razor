@@ -17,13 +17,41 @@
                     If Windows shows <strong>Windows protected your PC</strong>, choose <strong>More info</strong>, check
                     the app is called Ancilla, then choose <strong>Run anyway</strong>.
                 </li>
-                <li>Follow the installer. When it's done, open Ancilla from the Start menu.</li>
+                <li>
+                    Follow the installer. It installs Ancilla for you only, so it doesn't ask for an administrator's
+                    permission. When it's done, open Ancilla from the Start menu.
+                </li>
             </ol>
             <p>
                 Microsoft Defender SmartScreen shows that warning for apps it hasn't seen many people download yet, and for
                 apps that aren't signed with a certificate it recognises. It doesn't mean it found anything wrong. Ancilla's
                 source code is <a href="@SiteModel.Repo">public on GitHub</a>, and if you'd rather not get past the warning,
                 you can <a href="@SiteModel.Readme">build it yourself</a> instead.
+            </p>
+            <p>
+                To install a newer version, download its installer and open it. It replaces the old version and keeps your
+                match archive and settings.
+            </p>
+        </section>
+
+        <section class="card" aria-labelledby="check">
+            <h2 id="check">Check your download</h2>
+            <p>
+                Each release on <a href="@SiteModel.Releases">GitHub Releases</a> has a file called <code>SHA256SUMS.txt</code>
+                listing a fingerprint, or checksum, for each download. To check yours, open PowerShell in the folder you
+                downloaded the installer to and run:
+            </p>
+            <pre><code>Get-FileHash .\Ancilla-*-setup.exe</code></pre>
+            <p>
+                The <strong>Hash</strong> it shows should match the one in <code>SHA256SUMS.txt</code> (the letters can be
+                upper or lower case). If they don't match, don't run the installer: download it again from GitHub Releases.
+            </p>
+            <p>
+                If your antivirus says Ancilla is harmful, it's most likely mistaken: new, unsigned apps are sometimes
+                flagged before many people have used them. Check the checksum first. If it matches, you can tell your
+                antivirus to allow the file, and please <a href="@SiteModel.Repo/issues">open an issue</a> saying which
+                antivirus it was, so it can be reported to them as a false positive. If you'd rather be sure, build
+                Ancilla from its source code instead.
             </p>
         </section>
 

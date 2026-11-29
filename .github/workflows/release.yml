@@ -1,0 +1,113 @@
+name: Release
+
+# Pushing a v* tag (v1.0.0, or v1.1.0-beta.1 for a pre-release) builds the Windows installer and publishes
+# it on a GitHub Release, with its SHA-256 checksums, a build provenance attestation and release notes
+# from the merged pull requests. Run it by hand to build the installer without releasing it: it's kept
+# as the run's artifact. The installer is unsigned for now (#22).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp on the test build (no "v")
+        default: 0.0.0-dev
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installer:
+    name: Windows installer
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Install the MAUI workload
+        run: dotnet workload install maui
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+      # The tag without its "v", or the version typed in for a run by hand. build.ps1 checks its shape.
+      - name: Version
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          $version = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:TAG -replace '^v', '' } else { $env:INPUT }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Build the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./installer/build.ps1 -Version $env:VERSION -BuildNumber ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: artifacts/release/
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    if: github.event_name == 'push'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the attestation
+      attestations: write  # store it
+      actions: write       # start the website build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: release
+      - name: Check the checksums
+        working-directory: release
+        run: sha256sum --check SHA256SUMS.txt
+      # Lets anyone check a download was built here: gh attestation verify <file> --repo <this repo>.
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/*.exe
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.installer.outputs.version }}
+        run: |
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          cat > notes.md <<'EOF'
+          Download the installer below and open it. It's unsigned for now, so the first time, Windows may say
+          **Windows protected your PC**: choose **More info**, check the app is Ancilla, then **Run anyway**.
+          [Getting started](https://stuartmccoll.github.io/ancilla/getting-started.html) has the details.
+
+          To check your download, compare its SHA-256 hash (`Get-FileHash <file>` in PowerShell) with
+          `SHA256SUMS.txt`, or run `gh attestation verify <file> --repo stuartmccoll/ancilla`.
+          EOF
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Ancilla $VERSION" --notes-file notes.md --generate-notes "${prerelease[@]}"
+      # A release made with the workflow's own token doesn't start other workflows, so site.yml's release
+      # trigger never fires. Start it here instead, so the download page links to the new installer.
+      - name: Rebuild the website
+        if: ${{ !contains(needs.installer.outputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main

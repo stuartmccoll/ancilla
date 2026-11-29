@@ -20,10 +20,14 @@
 
     <ApplicationTitle>Ancilla</ApplicationTitle>
     <ApplicationId>app.ancilla.desktop</ApplicationId>
+    <!-- Releases set these from the tag (installer/build.ps1). -->
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
 
-    <!-- Unpackaged on Windows, so `dotnet run` works. Signed installers are N9 (#22). -->
+    <!--
+      Unpackaged, so `dotnet run` works and the installer needs no signing: Windows won't install an
+      unsigned MSIX. installer/build.ps1 publishes it self-contained for the Inno Setup installer.
+    -->
     <WindowsPackageType>None</WindowsPackageType>
 
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>

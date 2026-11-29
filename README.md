@@ -23,8 +23,34 @@ src/Ancilla.Web      web dev host for Ancilla.UI (interactive server rendering),
 src/Ancilla.Theater  Theater film decoding and match analysis, used by the app (see src/Ancilla.Theater/README.md)
 src/Ancilla.Theater.Cli  research console for Theater films (fetch, inspect, timeline) and the API drift check
 site/                the project website (GitHub Pages), rendered to static HTML (see Website)
+installer/           the Windows installer: Inno Setup script and build script (see Releases)
 tests/               unit, component and browser tests on synthetic data (dotnet test; see Tests)
 ```
+
+## Install
+
+Download `Ancilla-<version>-win-x64-setup.exe` from [GitHub Releases](https://github.com/stuartmccoll/ancilla/releases)
+and open it. It needs Windows 10 (version 1809) or later, 64-bit, and nothing else: .NET and the Windows
+App SDK runtime come with it. It installs for the current user only, in `%LOCALAPPDATA%\Programs\Ancilla`,
+so it doesn't ask for admin rights, and adds Ancilla to the Start menu. To upgrade, run a newer
+installer. To remove it, use **Settings > Apps > Installed apps**. Your archive, film cache, logs and
+kept sign-in stay where they are (the About page says where).
+
+The installer isn't signed yet, so the first time you open it, Microsoft Defender SmartScreen may show
+**Windows protected your PC**. Choose **More info**, check the app is Ancilla, then **Run anyway**.
+SmartScreen warns about any app it hasn't seen many people download. It doesn't mean it found anything.
+
+To check that your download is the one GitHub built from this repository, compare its hash with the
+release's `SHA256SUMS.txt`:
+
+```powershell
+Get-FileHash .\Ancilla-*-setup.exe                                        # PowerShell
+gh attestation verify Ancilla-1.0.0-win-x64-setup.exe --repo stuartmccoll/ancilla   # with the GitHub CLI
+```
+
+If antivirus flags Ancilla, check the hash first. New unsigned apps are sometimes flagged by mistake.
+If the hash matches, you can allow the file. Please [open an issue](https://github.com/stuartmccoll/ancilla/issues)
+naming the antivirus, so the false positive can be reported. Or build it from source, below.
 
 ## Run
 
@@ -413,13 +439,34 @@ dotnet run --project site -- --out _site --release latest.json --screenshots sho
 ```
 
 `--release` takes GitHub's latest-release response (`gh api repos/{owner}/{repo}/releases/latest`), and
-the download page links to its Windows installer, found by extension (`.msix`, `.msi`, `.exe`, in that
-order). Without one, it says it's coming soon. The site only mentions Windows. `--screenshots` takes the PNGs that
+the download page links to its Windows installer (the `.exe`, or a `-win-x64.zip` if there isn't one)
+and its `SHA256SUMS.txt`. Without one, it says it's coming soon. The site only mentions Windows. `--screenshots` takes the PNGs that
 `SiteScreenshots` in the browser tests saves when `ANCILLA_SITE_SCREENSHOTS` names a folder: the web dev
 host signed in to the fake backend, so they only show made-up players.
 
 `.github/workflows/site.yml` does all of that and publishes to GitHub Pages on each release, when the site
 changes on `main`, and by hand. The repository's Pages source must be set to GitHub Actions.
+
+## Releases
+
+`.github/workflows/release.yml` runs when a `v*` tag is pushed (`v1.0.0`, or `v1.1.0-beta.1` for a
+pre-release). On Windows, it runs `installer/build.ps1`, which publishes the desktop app self-contained
+for `win-x64` with the Windows App SDK runtime bundled (`WindowsAppSDKSelfContained`), stamps the
+version from the tag, and packs it with [Inno Setup](https://jrsoftware.org/isinfo.php)
+(`installer/Ancilla.iss`) into a per-user installer. It's unpackaged, not MSIX, because Windows won't
+install an unsigned MSIX. Then it creates the GitHub Release with the installer, `SHA256SUMS.txt`, a
+build provenance attestation and notes generated from the merged pull requests (grouped by label, see
+`.github/release.yml`), and rebuilds the website so its download page links to it. Pre-releases don't
+change the website.
+
+```powershell
+git tag v1.0.0; git push origin v1.0.0                                    # release
+./installer/build.ps1 -Version 1.0.0                                      # or build it locally, into artifacts/release
+```
+
+Building locally needs the MAUI workload and Inno Setup 6 (`winget install JRSoftware.InnoSetup`). Run
+the workflow by hand (Actions > Release > Run workflow) to build the installer without releasing it:
+it's kept as the run's artifact. The installer isn't code signed yet.
 
 ## Disclaimer
 
