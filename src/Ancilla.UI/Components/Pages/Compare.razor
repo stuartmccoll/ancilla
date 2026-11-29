@@ -77,20 +77,20 @@
     {
         <p class="muted">That's the most one comparison shows. Remove a player to add another.</p>
     }
-    else if (_suggestions is null)
-    {
-        <p class="muted">Looking through your recent games…</p>
-    }
     else
     {
-        var options = _suggestions.Where(x => !_xuids.Contains(x)).ToList();
-        @if (options.Count == 0)
+        <GamertagSearch Label="Add anyone by gamertag" Button="Add" Id="compare-search" OnFound="p => Add(p.Xuid)" />
+        @if (_suggestions is null)
+        {
+            <p class="muted">Looking through your recent games…</p>
+        }
+        else if (_suggestions.Where(x => !_xuids.Contains(x)).ToList() is not { Count: > 0 } options)
         {
             <p class="muted">Nobody else has been in more than one of your last @Recent games.</p>
         }
         else
         {
-            <p class="hint">From your last @Recent games, most seen first.</p>
+            <p class="hint">Or pick someone from your last @Recent games, most seen first.</p>
             <div class="chips" role="group" aria-label="Players to add">
                 @foreach (var x in options)
                 {
@@ -186,6 +186,10 @@
         StateHasChanged();
     }
 
-    private void Add(string xuid) => Nav.NavigateTo(PlayerComparison.Link([.. _xuids, xuid]));
+    // Someone already in the comparison stays where they are.
+    private void Add(string xuid)
+    {
+        if (!_xuids.Contains(xuid)) Nav.NavigateTo(PlayerComparison.Link([.. _xuids, xuid]));
+    }
     private void Remove(string xuid) => Nav.NavigateTo(PlayerComparison.Link(_xuids.Where(x => x != xuid)));
 }

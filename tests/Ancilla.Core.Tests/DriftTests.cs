@@ -321,6 +321,7 @@ public class ApiDriftTests
             return (uri.Host.Split('.')[0], path) switch
             {
                 ("profile", "/users/me") => "profile-me.json",
+                ("profile", _) when path.StartsWith("/users/gt(") => "profile-gamertag.json",
                 ("profile", _) => "profile-users.json",
                 ("settings", _) => "flight.json",
                 ("economy", _) when path.EndsWith("careerrank1") => "career-rank.json",

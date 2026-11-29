@@ -13,6 +13,10 @@
     <a class="compare-link" href="players/compare">Compare players &rarr;</a>
 </div>
 
+<section class="card search">
+    <GamertagSearch OnFound="Open" />
+</section>
+
 <div class="filters">
     <div class="chips" role="group" aria-label="Range">
         @foreach (var r in new[] { 50, 100, 200, HaloSession.AllStored })
@@ -103,6 +107,9 @@
 
     private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
     private Task RefreshAsync() { Session.Mine.ForgetHistory(); return LoadAsync(); }
+
+    // Anyone, not just people from your games. Your own gamertag takes you to your own pages.
+    private void Open(UserProfile player) => Nav.NavigateTo(player.Xuid == Session.Xuid ? "" : $"players/{player.Xuid}");
 
     private static string Record(int wins, int games) => games == 0 ? "—" : $"{wins}–{games - wins}";
 

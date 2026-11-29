@@ -572,4 +572,28 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         }
         return _users;
     }
+
+    /// <summary>
+    /// Looks a player up by gamertag, ignoring case and spaces at either end. Null when nobody has
+    /// it or it can't be a gamertag. Other failures throw <see cref="HttpRequestException"/>, whose
+    /// message holds the gamertag: show your own message, not that one.
+    /// </summary>
+    public async Task<UserProfile?> FindPlayerAsync(string gamertag)
+    {
+        var wanted = gamertag.Trim();
+        if (!HaloIds.IsGamertag(wanted)) return null;
+        var classic = HaloIds.ClassicGamertag(wanted);
+        var known = _users.Values.FirstOrDefault(u => string.Equals(u.Gamertag, wanted, StringComparison.OrdinalIgnoreCase)
+                                                      || string.Equals(u.Gamertag, classic, StringComparison.OrdinalIgnoreCase));
+        if (known is not null) return known;
+
+        // The log never sees what was searched for: endpoint names drop it, and URLs are cut to the host.
+        UserProfile found;
+        try { found = await ThrottledAsync(() => Client.GetUserByGamertagAsync(wanted)); }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return null; }
+        if (!HaloIds.IsXuid(found.Xuid)) return null;
+        _users[found.Xuid] = found;
+        diagnostics.Redactor.Register(found.Gamertag);
+        return found;
+    }
 }
