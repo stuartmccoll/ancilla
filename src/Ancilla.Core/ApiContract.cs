@@ -43,6 +43,8 @@ public static class ApiContract
             async (c, s, ct) => await c.GetMeAsync(ct)),
         new("Gamertags", nameof(HaloWaypointClient.GetUsersAsync), Profile, "profile-users.json", typeof(List<UserProfile>),
             async (c, s, ct) => await c.GetUsersAsync([s.Xuid], ct)),
+        new("Gamertag search", nameof(HaloWaypointClient.GetUserByGamertagAsync), Profile, "profile-gamertag.json", typeof(UserProfile),
+            async (c, s, ct) => await c.GetUserByGamertagAsync(s.OwnGamertag, ct)),
         new("Clearance (flight)", nameof(HaloWaypointClient.GetClearanceAsync), Settings, "flight.json", typeof(FlightConfiguration),
             async (c, s, ct) => await c.GetClearanceAsync(s.Xuid, ct)),
         new("Career rank", nameof(HaloWaypointClient.GetCareerRankAsync), Economy, "career-rank.json", typeof(RewardTrackProgress),
@@ -104,7 +106,10 @@ public sealed class ApiSample
     public const string RankedArena = "edfef3ac-9cbe-4fa2-b949-8f29deafd483";
 
     public required string Xuid { get; init; }
-    /// <summary>The player's gamertag, so the report can be checked for it. Never sent anywhere.</summary>
+    /// <summary>
+    /// The player's gamertag, so the report can be checked for it. Sent only to Halo's own profile
+    /// service, to look the player up by it.
+    /// </summary>
     public string? Gamertag { get; init; }
     public string? LatestMatchId { get; init; }
     /// <summary>The latest match is Firefight: every one of the last 25 matchmade matches was.</summary>
@@ -117,6 +122,7 @@ public sealed class ApiSample
     public string? RankIconPath { get; init; }
     public string? MedalSheetPath { get; init; }
 
+    public string OwnGamertag => HaloIds.IsGamertag(Gamertag) ? Gamertag! : throw new SampleUnavailableException("your gamertag didn't load");
     public string MatchId => LatestMatchId ?? throw new SampleUnavailableException("no matchmade match in your history");
     public string SkillMatchId => LatestMatchIsFirefight
         ? throw new SampleUnavailableException("your last 25 matchmade matches were all Firefight, which has no skill results")

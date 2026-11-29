@@ -1,0 +1,5 @@
+.gt-search { display: flex; flex-direction: column; gap: .35rem; max-width: 26rem; }
+.gt-search label { font-weight: 600; font-size: .9rem; }
+.row { display: flex; gap: .5rem; }
+.row input { flex: 1; min-width: 0; }
+.gt-search p { margin: 0; }

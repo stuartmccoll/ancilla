@@ -14,6 +14,7 @@ public class ApiContractTests
     private static readonly ApiSample Sample = new()
     {
         Xuid = NobleSix.Xuid,
+        Gamertag = NobleSix.Gamertag,
         LatestMatchId = HaloWorld.Ids.Match(117),
         LatestMap = HaloWorld.LiveFire.Ref(2),
         LatestGameVariant = HaloWorld.Oddball.Ref(6),
@@ -102,6 +103,8 @@ public class ApiContractTests
         Assert.EndsWith("-1080.png", me.Gamerpic!.Xlarge);
         var users = await Parse<List<UserProfile>>(nameof(HaloWaypointClient.GetUsersAsync));
         Assert.Equal([Kat.Xuid, Jorge.Xuid], users.Select(u => u.Xuid));
+        var found = await Parse<UserProfile>(nameof(HaloWaypointClient.GetUserByGamertagAsync));
+        Assert.Equal((NobleSix.Xuid, "Noble Six"), (found.Xuid, found.Gamertag));   // one profile, not a list
     }
 
     [Fact]
