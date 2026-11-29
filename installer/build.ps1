@@ -29,6 +29,17 @@ if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') {
 # Windows' version resources take numbers only.
 $numeric = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
 
+# Found before the publish, which takes minutes, so a missing Inno Setup fails straight away.
+$iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+if (-not $iscc) {
+    $iscc = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'),
+        (Join-Path $env:ProgramFiles 'Inno Setup 6/ISCC.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs/Inno Setup 6/ISCC.exe')
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if (-not $iscc) { throw 'Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup' }
+
 $root = Split-Path $PSScriptRoot -Parent
 $publish = Join-Path $root 'artifacts/publish'
 $release = Join-Path $root 'artifacts/release'
@@ -55,16 +66,6 @@ dotnet publish (Join-Path $root 'src/Ancilla.App/Ancilla.App.csproj') `
     -p:ContinuousIntegrationBuild=true `
     -p:DebugType=none
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
-
-$iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
-if (-not $iscc) {
-    $iscc = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'),
-        (Join-Path $env:ProgramFiles 'Inno Setup 6/ISCC.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Programs/Inno Setup 6/ISCC.exe')
-    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-}
-if (-not $iscc) { throw 'Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup' }
 
 Write-Host 'Building the installer'
 & $iscc /Qp "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/DSourceDir=$publish" "/DOutputDir=$release" `
