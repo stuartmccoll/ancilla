@@ -38,12 +38,15 @@ public static class MauiProgram
         // halowaypoint.com's own sign-in, in an embedded browser with a cookie store of its own.
         builder.Services.AddSingleton<IWebProfile, WebProfile>();
         builder.Services.AddSingleton<IWaypointSignIn, WaypointSignIn>();
+        builder.Services.AddSingleton<IInstalledRelease, InstalledRelease>();
         builder.Services.AddSingleton<MainPage>();
 
         var app = builder.Build();
         app.Services.GetRequiredService<HaloDiagnostics>().Info($"Ancilla {DiagnosticsReport.AppVersion} started");
         // Exceptions that end the app, or that a background task threw unseen, go in the log too.
         app.Services.GetRequiredService<DiagnosticLog>().CatchUnhandled();
+        // Looks for a new version once a day, in the background; the banner shows if there is one.
+        _ = app.Services.GetRequiredService<AppUpdates>().CheckAsync();
         return app;
     }
 }

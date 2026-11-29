@@ -12,7 +12,7 @@ public static class AncillaServices
     /// <summary>
     /// The services both hosts share. Each host adds its own <see cref="HaloSession"/> (one per
     /// circuit on the web host, one for the app in the desktop shell), <see cref="IThemePreference"/>,
-    /// <see cref="IFileExport"/> and <see cref="IWaypointSignIn"/>.
+    /// <see cref="IFileExport"/>, <see cref="IWaypointSignIn"/> and <see cref="IInstalledRelease"/>.
     /// </summary>
     public static IServiceCollection AddAncilla(this IServiceCollection services, IConfiguration config)
     {
@@ -42,6 +42,8 @@ public static class AncillaServices
         services.AddSingleton<DiagnosticsReport>();
         // Choices made on the Settings page (the film cache limit), next to the archive.
         services.AddSingleton(new LocalSettings(config["Settings"] ?? LocalSettings.DefaultPath));
+        // Looks for a newer release on GitHub at most once a day (desktop app only; see IInstalledRelease).
+        services.AddSingleton<AppUpdates>();
         // Lists, exports and deletes all of the above. Only Ancilla's own folder is ever removed.
         services.AddSingleton(sp => new LocalData(sp.GetRequiredService<ArchiveStore>(), sp.GetRequiredService<SnapshotStore>(),
             sp.GetRequiredService<FilmCache>(), log, sp.GetRequiredService<LocalSettings>(), sp.GetRequiredService<IWaypointSignIn>(),

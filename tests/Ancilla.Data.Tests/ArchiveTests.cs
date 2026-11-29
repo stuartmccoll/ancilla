@@ -110,6 +110,129 @@ public sealed class ArchiveTests : IDisposable
         Assert.Equal(1, ArchiveSchema.VersionOf(c));
     }
 
+    /// <summary>A database as an earlier version of Ancilla left it, at <paramref name="version"/>, holding one match.</summary>
+    private void EarlierArchive(int version, string? path = null)
+    {
+        Directory.CreateDirectory(_root);
+        var game = World.Games[0];
+        using (var c = new SqliteConnection($"Data Source={path ?? DbPath}"))
+        {
+            c.Open();
+            using (var wal = c.CreateCommand())
+            {
+                wal.CommandText = "PRAGMA journal_mode = WAL";
+                wal.ExecuteNonQuery();
+            }
+            ArchiveSchema.Upgrade(c, version);
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "INSERT INTO matches (match_id, start_time, json) VALUES ($id, $t, $j)";
+            cmd.Parameters.AddWithValue("$id", game.Id);
+            cmd.Parameters.AddWithValue("$t", game.Stats.MatchInfo.StartTime.UtcDateTime.ToString("O"));
+            cmd.Parameters.AddWithValue("$j", System.Text.Json.JsonSerializer.Serialize(game.Stats, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+            cmd.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+    }
+
+    private static (int Version, int Matches) Inspect(string path)
+    {
+        using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM matches";
+        return (ArchiveSchema.VersionOf(c), Convert.ToInt32(cmd.ExecuteScalar()));
+    }
+
+    [Fact]
+    public void An_upgrade_backs_the_archive_up_first()
+    {
+        var earlier = ArchiveSchema.Latest - 1;
+        Assert.True(earlier >= 1, "Needs at least two migrations.");
+        EarlierArchive(earlier);
+
+        var store = Open();
+        Assert.Equal(ArchiveSchema.Latest, store.Summary(Me).SchemaVersion);
+        Assert.NotNull(store.GetMatch(World.Games[0].Id));
+
+        // The copy is the archive as it was: the old version, with its data, and complete on its own (no side files).
+        var backup = Assert.Single(store.Backups);
+        Assert.Equal(DbPath + $".v{earlier}.bak", backup);
+        Assert.Equal((earlier, 1), Inspect(backup));
+        Assert.Empty(Directory.EnumerateFiles(_root, "*.partial*"));
+        Assert.Contains(backup, store.Files);
+    }
+
+    [Fact]
+    public void Only_the_newest_backup_is_kept()
+    {
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(DbPath + ".v0.bak", "an older backup");
+        File.WriteAllText(DbPath + ".vnext.bak", "not one of ours");
+        EarlierArchive(ArchiveSchema.Latest - 1);
+
+        var store = Open();
+        Assert.Equal([DbPath + $".v{ArchiveSchema.Latest - 1}.bak"], store.Backups);
+        Assert.True(File.Exists(DbPath + ".vnext.bak"));
+    }
+
+    [Fact]
+    public void Nothing_is_backed_up_when_no_upgrade_is_needed()
+    {
+        Open().PutMatch(World.Games[0].Stats);   // a new archive: nothing to back up
+        SqliteConnection.ClearAllPools();
+        var again = Open();
+        Assert.Empty(again.Backups);
+        Assert.Empty(Directory.EnumerateFiles(_root, "*.bak"));
+    }
+
+    [Fact]
+    public void A_failed_upgrade_leaves_the_backup_and_the_old_version()
+    {
+        EarlierArchive(1);
+        using (var c = new SqliteConnection($"Data Source={DbPath}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "CREATE TABLE snapshots (x INTEGER)";   // makes migration 2 fail halfway
+            cmd.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+
+        Assert.Throws<SqliteException>(() => new ArchiveStore(DbPath));
+        SqliteConnection.ClearAllPools();
+        Assert.Equal((1, 1), Inspect(DbPath));
+        Assert.Equal((1, 1), Inspect(DbPath + ".v1.bak"));
+    }
+
+    [Fact]
+    public void Erasing_deletes_the_backup_too()
+    {
+        EarlierArchive(ArchiveSchema.Latest - 1);
+        var store = Open();
+        Assert.NotEmpty(store.Backups);
+        store.Erase();
+        Assert.Empty(Directory.EnumerateFiles(_root));
+    }
+
+    /// <summary>
+    /// Released migrations are never edited (see <see cref="ArchiveSchema"/>): a database made by an
+    /// earlier release has run them as they were, and an edit wouldn't run again on it. Add a new
+    /// migration at the end instead, and its hash here once it's released.
+    /// </summary>
+    [Fact]
+    public void Released_migrations_are_unchanged()
+    {
+        string[] released =
+        [
+            "F5759A4980243702A4BE0780DEAC33B5752AD8B931A847684EB07E6154C00BE6",
+            "2439245F4F5FA8C5F878D471813AD737DCEF760F6A703EBD94030D50AF974759",
+        ];
+        var hashes = ArchiveSchema.Migrations.Select(m => Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(m.ReplaceLineEndings("\n"))))).ToList();
+        for (var i = 0; i < released.Length; i++)
+            Assert.True(released[i] == hashes[i], $"Migration {i + 1} was changed after it was released. Add a new migration instead.");
+    }
+
     // ---- Storage ------------------------------------------------------------------------
 
     [Fact]

@@ -1,3 +1,4 @@
+using Ancilla.Core;
 using Microsoft.JSInterop;
 
 namespace Ancilla.UI.Services;
@@ -118,4 +119,20 @@ public sealed class NoWaypointSignIn : IWaypointSignIn
     public Task<string?> SilentSignInAsync(CancellationToken ct = default) => Task.FromResult<string?>(null);
 
     public Task SignOutAsync() => Task.CompletedTask;
+}
+
+/// <summary>
+/// The version this copy of Ancilla was released as, which <see cref="AppUpdates"/> checks GitHub
+/// Releases against. Only the desktop app installed from a release has one.
+/// </summary>
+public interface IInstalledRelease
+{
+    /// <summary>Null when this build isn't a release (the web dev host, or a local build), so nothing is checked.</summary>
+    AppVersion? Version { get; }
+}
+
+/// <summary>The web host's: it's for development, so it never looks for updates.</summary>
+public sealed class NoInstalledRelease : IInstalledRelease
+{
+    public AppVersion? Version => null;
 }

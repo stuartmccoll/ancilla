@@ -1,3 +1,5 @@
+using Ancilla.Core;
+using Ancilla.Testing;
 using Ancilla.UI.Services;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,7 +35,23 @@ public abstract class ComponentTest : BunitContext
         Services.AddSingleton(H.Settings);
         Services.AddSingleton(_ => H.Data);
         Services.AddScoped<ThemeChoice>();
+        // The web host's by default, which never looks for updates. Set Installed.Version to act as a release.
+        Services.AddSingleton<IInstalledRelease>(Installed);
+        Services.AddSingleton(_ => new AppUpdates(Releases.Factory, H.Settings, Installed, H.Diagnostics, Clock));
     }
+
+    /// <summary>The version pages see as installed. Null, as on the web host, unless a test sets it.</summary>
+    protected TestRelease Installed { get; } = new();
+
+    protected sealed class TestRelease : IInstalledRelease
+    {
+        public AppVersion? Version { get; set; }
+    }
+
+    /// <summary>GitHub Releases, as the update check sees it.</summary>
+    protected FakeReleases Releases { get; } = new();
+
+    protected ManualClock Clock { get; } = new();
 
     /// <summary>The theme preference pages see. Set <see cref="SavedTheme.Saved"/> to act as the desktop shell.</summary>
     protected SavedTheme Theme { get; } = new();

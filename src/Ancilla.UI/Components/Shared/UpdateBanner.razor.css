@@ -1,0 +1,16 @@
+.update { background: var(--surface); border-bottom: 1px solid var(--border); }
+.update-inner {
+    max-width: 1100px; margin: 0 auto; padding: .6rem 16px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
+}
+.update-text { margin: 0; flex: 1 1 20rem; }
+.update-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.update-actions a { font-weight: 600; }
+.update-notes { flex-basis: 100%; }
+.update-notes summary { cursor: pointer; color: var(--muted); }
+/* Release notes are Markdown, shown as written: no Markdown is rendered, so nothing in them can become a link or markup. */
+.notes {
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow-y: auto;
+    margin-top: .5rem; padding: .6rem .75rem; max-width: 80ch;
+    background: var(--track); border-radius: var(--radius-sm); font-size: .9rem; line-height: 1.5;
+}

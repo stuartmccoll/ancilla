@@ -5,6 +5,7 @@
 @inject LocalData Data
 @inject IWaypointSignIn Waypoint
 @inject ThemeChoice Theme
+@inject AppUpdates Updates
 
 <PageTitle>Settings · Ancilla</PageTitle>
 
@@ -171,6 +172,52 @@
         }
     </section>
 
+    @if (Updates.IsAvailable)
+    {
+        <section class="card" aria-labelledby="updates-h">
+            <h2 id="updates-h">Updates</h2>
+            <p>
+                When it starts, Ancilla looks on GitHub for a new version, at most once a day. It only asks for the list
+                of releases, and sends nothing about you. Nothing is installed without asking: you download the new
+                installer from the release's page and run it, and your archive and settings are kept.
+            </p>
+            <dl class="defs">
+                <dt>This version</dt><dd>@Updates.Installed</dd>
+                <dt>Last checked</dt><dd>@(Updates.LastChecked is { } at ? at.ToLocalTime().ToString("d MMM yyyy, HH:mm") : "Not yet")</dd>
+                <dt>Newest version</dt>
+                <dd>
+                    @if (Updates.Newest is { } release)
+                    {
+                        @release.Version<text>: </text><a href="@release.Page" target="_blank" rel="noopener noreferrer">download from GitHub</a>
+                    }
+                    else if (Updates.LastChecked is not null)
+                    {
+                        @:You have the newest version.
+                    }
+                    else
+                    {
+                        @:Not checked yet.
+                    }
+                </dd>
+            </dl>
+            <label class="stay">
+                <input type="checkbox" checked="@Updates.Enabled" @onchange="OnCheckForUpdatesChanged" />
+                Check for updates when Ancilla starts
+            </label>
+            <label class="stay">
+                <input type="checkbox" checked="@Updates.PreReleases" @onchange="OnPreReleasesChanged" />
+                Include pre-releases
+            </label>
+            <p class="muted">Pre-releases are test versions, for trying what's coming before it's released.</p>
+            <div class="actions">
+                <button class="secondary" @onclick="CheckForUpdatesAsync" disabled="@Updates.Checking">
+                    @(Updates.Checking ? "Checking…" : "Check now")
+                </button>
+            </div>
+            <p class="archive-status" role="status">@_updateStatus</p>
+        </section>
+    }
+
     <section class="card" aria-labelledby="theme-h">
         <h2 id="theme-h">Theme</h2>
         <ThemePicker LabelledBy="theme-h" Detailed="true" />
@@ -185,7 +232,8 @@
     private int _filmLimitMb;
     private bool _stay;
     private string? _status;
-    private string? _archiveStatus;   // loading older matches and exporting them, shown in the Match archive card
+    private string? _archiveStatus;
+    private string? _updateStatus;   // loading older matches and exporting them, shown in the Match archive card
     private DateTime _summaryAt;
     private bool _busy;
     private bool _backfilling;
@@ -208,7 +256,8 @@
     protected override void OnInitialized()
     {
         _stay = Waypoint.StaySignedIn;
-        Theme.Changed += OnThemeChanged;
+        Theme.Changed += OnChanged;
+        Updates.Changed += OnChanged;
         Reload();
     }
 
@@ -339,11 +388,42 @@
         await Data.EraseAsync(Session);
     }
 
-    private void OnThemeChanged() => InvokeAsync(StateHasChanged);
+    private void OnCheckForUpdatesChanged(ChangeEventArgs e)
+    {
+        try
+        {
+            Updates.Enabled = e.Value is true;
+            _updateStatus = Updates.Enabled ? "Ancilla will look for updates when it starts." : "Ancilla won't look for updates.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _updateStatus = "Couldn't save the setting."; }
+    }
+
+    private void OnPreReleasesChanged(ChangeEventArgs e)
+    {
+        try
+        {
+            Updates.PreReleases = e.Value is true;
+            _updateStatus = Updates.PreReleases ? "Pre-releases will be offered too." : "Only releases will be offered.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _updateStatus = "Couldn't save the setting."; }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        _updateStatus = "Checking for updates…";
+        await Updates.CheckAsync(now: true);
+        _updateStatus = Updates.LastCheckFailed
+            ? "Couldn't reach GitHub. Try again later."
+            : Updates.Newest is { } r ? $"Ancilla {r.Version} is available." : "You have the newest version.";
+    }
+
+    // The theme or the update check changed elsewhere (the menu's picker, the banner, a check finishing).
+    private void OnChanged() => InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
         _cts?.Cancel();
-        Theme.Changed -= OnThemeChanged;
+        Theme.Changed -= OnChanged;
+        Updates.Changed -= OnChanged;
     }
 }
