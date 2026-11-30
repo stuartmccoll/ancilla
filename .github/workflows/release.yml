@@ -83,7 +83,7 @@ jobs:
         working-directory: release
         run: sha256sum --check SHA256SUMS.txt
       # Lets anyone check a download was built here: gh attestation verify <file> --repo <this repo>.
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: release/*.exe
       - name: Create the release
