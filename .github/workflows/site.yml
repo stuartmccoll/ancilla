@@ -57,7 +57,7 @@ jobs:
         run: >-
           dotnet run --project site --no-build --configuration Release --
           --out _site --release "${{ runner.temp }}/latest.json" --screenshots "${{ runner.temp }}/screenshots"
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
