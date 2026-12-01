@@ -57,7 +57,10 @@ public sealed class LocalDataTests : IDisposable
 {
     private readonly Harness _h = new();
 
-    /// <summary>Signs in and fills every kind of file: archive, film, log, settings and the old snapshots file.</summary>
+    /// <summary>
+    /// Signs in and fills every kind of file: archive (with a favourite and a recent search), film, log,
+    /// settings and the old snapshots file.
+    /// </summary>
     private async Task<HaloSession> FilledAsync()
     {
         var session = await _h.SignedInAsync();
@@ -70,6 +73,8 @@ public sealed class LocalDataTests : IDisposable
         _h.Settings.FilmCacheLimitMb = 512;
         await new SnapshotStore(_h.Snapshots.FilePath).AppendAsync(new ProgressSnapshot(DateTimeOffset.UtcNow, 10, 1000));
         _h.Log.Write("Spartan-II reporting");
+        session.SetFavourite(Spartans.Kelly.Xuid, Spartans.Kelly.Gamertag, true);
+        session.RememberSearch(new(Spartans.Linda.Xuid, Spartans.Linda.Gamertag));
         return session;
     }
 
@@ -133,6 +138,7 @@ public sealed class LocalDataTests : IDisposable
         Assert.Null(session.Notice);
         Assert.Equal(0, session.ArchiveSummary().Matches);
         Assert.Empty(await session.Snapshots.LoadAsync());
+        Assert.Empty(session.SavedPlayers());
     }
 
     [Fact]
@@ -148,7 +154,7 @@ public sealed class LocalDataTests : IDisposable
     }
 
     [Fact]
-    public async Task Exporting_everything_has_matches_snapshots_and_settings_but_no_other_players()
+    public async Task Exporting_everything_has_matches_snapshots_settings_and_saved_players_but_no_one_else()
     {
         var session = await FilledAsync();
         await session.Snapshots.AppendAsync(new ProgressSnapshot(DateTimeOffset.UtcNow, 12, 3000));
@@ -161,8 +167,14 @@ public sealed class LocalDataTests : IDisposable
         Assert.Equal(512, root.GetProperty("settings").GetProperty("filmCacheLimitMb").GetInt32());
         Assert.Equal(session.ExportRows().Count, root.GetProperty("matches").GetArrayLength());
         Assert.True(root.GetProperty("progressSnapshots").GetArrayLength() > 0);
+        var favourite = Assert.Single(root.GetProperty("favourites").EnumerateArray());
+        Assert.Equal(Spartans.Kelly.Gamertag, favourite.GetProperty("gamertag").GetString());
+        Assert.Equal(Spartans.Kelly.Xuid, favourite.GetProperty("xuid").GetString());
+        Assert.Equal(Spartans.Linda.Xuid, Assert.Single(root.GetProperty("recentSearches").EnumerateArray()).GetProperty("xuid").GetString());
+        // The players you saved are the only other players in it.
+        var saved = new[] { Spartans.Kelly.Xuid, Spartans.Linda.Xuid };
         var others = _h.World.Games.SelectMany(g => g.Stats.Players).Select(p => p.Xuid).OfType<string>()
-            .Where(x => x != Spartans.NobleSix.Xuid).Distinct().ToList();
+            .Where(x => x != Spartans.NobleSix.Xuid && !saved.Contains(x)).Distinct().ToList();
         Assert.NotEmpty(others);
         Assert.All(others, x => Assert.DoesNotContain(x, json));
     }

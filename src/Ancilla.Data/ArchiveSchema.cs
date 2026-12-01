@@ -68,6 +68,17 @@ public static class ArchiveSchema
             value TEXT NOT NULL
         );
         """,
+        // 3: players you've found by gamertag or marked as favourites, filed under you (the owner).
+        """
+        CREATE TABLE saved_players (
+            owner        TEXT NOT NULL,
+            xuid         TEXT NOT NULL,
+            gamertag     TEXT NOT NULL,
+            favourite_at TEXT,
+            searched_at  TEXT,
+            PRIMARY KEY (owner, xuid)
+        );
+        """,
     ];
 
     /// <summary>The version a database is at once every migration has run.</summary>

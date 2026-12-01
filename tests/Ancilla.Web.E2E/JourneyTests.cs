@@ -80,6 +80,27 @@ public sealed class JourneyTests(AppFixture app)
     }
 
     [Fact]
+    public async Task Make_a_favourite_find_it_on_players_then_remove_it()
+    {
+        var page = await app.NewPageAsync();
+        await page.OpenAsync($"players/{Spartans.Kat.Xuid}");
+        var favourite = page.Locator(".player-bar").GetByRole(AriaRole.Button, new() { Name = "Favourite" });
+        await Expect(favourite).ToHaveAttributeAsync("aria-pressed", "false");
+        await favourite.ClickAsync();
+        await Expect(favourite).ToHaveAttributeAsync("aria-pressed", "true");
+
+        await page.Locator("nav.sections").GetByRole(AriaRole.Link, new() { Name = "Matches" }).ClickAsync();
+        await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Players" }).ClickAsync();
+        var favourites = page.Locator("section[aria-labelledby=favourites-h]");
+        await Expect(favourites.Locator(".saved-list a")).ToHaveTextAsync(["Kat B320"]);
+
+        // The archive is shared by every test, so leave it as it was.
+        await favourites.GetByRole(AriaRole.Button, new() { Name = "Remove Kat B320 from favourites" }).ClickAsync();
+        await Expect(favourites.Locator(".saved-list a")).ToHaveCountAsync(0);
+        await Expect(favourites).ToContainTextAsync("None yet.");
+    }
+
+    [Fact]
     public async Task From_a_head_to_head_to_a_comparison_then_add_and_remove_players()
     {
         var page = await app.NewPageAsync();

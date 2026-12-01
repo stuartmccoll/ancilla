@@ -35,7 +35,8 @@ public sealed class LocalData(ArchiveStore archive, SnapshotStore snapshots, Fil
         var items = new List<StoredItem>
         {
             new("Match archive", archive.DisplayPath, Size(archive.Files),
-                "Your matches, their scoreboards, skill results, names of maps and modes, and progress snapshots. " +
+                "Your matches, their scoreboards, skill results, names of maps and modes, progress snapshots, " +
+                "and the players you've searched for or made favourites. " +
                 "Before an update changes its format, a copy is kept next to it."),
             new("Theater films", films.DisplayRoot, films.TotalBytes(),
                 "Films downloaded for match timelines. Each holds everyone in the match's gamertag."),
@@ -52,8 +53,9 @@ public sealed class LocalData(ArchiveStore archive, SnapshotStore snapshots, Fil
 
     /// <summary>
     /// Everything stored about you, as one JSON file: your matches (one row each, without other
-    /// players' names or IDs), your progress snapshots and your settings. Films and logs aren't
-    /// included: films hold other players' data, and logs are only for bug reports.
+    /// players' names or IDs), your progress snapshots, your settings, and your favourites and recent
+    /// searches (the only other players in it, by gamertag and XUID, as you saved them). Films and
+    /// logs aren't included: films hold other players' data, and logs are only for bug reports.
     /// </summary>
     public async Task<string> ExportAsync(HaloSession session, string themeId)
     {
@@ -71,6 +73,8 @@ public sealed class LocalData(ArchiveStore archive, SnapshotStore snapshots, Fil
             },
             ProgressSnapshots = await session.Snapshots.LoadAsync(),
             Matches = session.ExportRows(),
+            Favourites = session.Favourites().Select(p => new { p.Gamertag, p.Xuid, Added = p.FavouriteAt }),
+            RecentSearches = session.RecentSearches().Select(p => new { p.Gamertag, p.Xuid, p.SearchedAt }),
         };
         return JsonSerializer.Serialize(export, Json);
     }

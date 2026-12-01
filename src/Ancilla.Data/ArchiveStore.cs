@@ -12,6 +12,16 @@ public sealed record ArchiveSummary(
     long SizeBytes, int SchemaVersion);
 
 /// <summary>
+/// A player you've found by gamertag or marked as a favourite. Their gamertag is the one they had
+/// when last seen, for showing before it can be checked again.
+/// </summary>
+public sealed record SavedPlayer(string Xuid, string Gamertag, DateTimeOffset? FavouriteAt, DateTimeOffset? SearchedAt)
+{
+    public bool IsFavourite => FavouriteAt is not null;
+    public bool IsRecentSearch => SearchedAt is not null;
+}
+
+/// <summary>
 /// The local archive: every match you've loaded, kept in a SQLite file so it survives restarts and
 /// isn't capped at what the API lists. History entries, skill results and snapshots are keyed by
 /// XUID, so one player's data never mixes with another's; scoreboards and UGC are the same for
@@ -241,6 +251,93 @@ public sealed class ArchiveStore : IDisposable
             VALUES ($x, $t, $m, $c, $p, $px)
             """, tx, ("$x", xuid), ("$t", Time(s.TakenAt)), ("$m", s.MatchesCompleted), ("$c", s.CareerXpEarned),
             ("$p", s.ActivePass), ("$px", s.ActivePassXpEarned));
+
+    // ---- Saved players (per owner) -------------------------------------------------------
+
+    /// <summary>How many recent searches are kept for each owner; older ones are forgotten.</summary>
+    public const int RecentSearchesKept = 10;
+
+    /// <summary>
+    /// The players <paramref name="owner"/> has found by gamertag or marked as favourites. Only
+    /// their XUID, gamertag and when: nothing about when they play.
+    /// </summary>
+    public IReadOnlyList<SavedPlayer> SavedPlayers(string owner)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT xuid, gamertag, favourite_at, searched_at FROM saved_players
+            WHERE owner = $o ORDER BY gamertag COLLATE NOCASE, xuid
+            """;
+        cmd.Parameters.AddWithValue("$o", owner);
+        var list = new List<SavedPlayer>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new SavedPlayer(r.GetString(0), r.GetString(1),
+                r.IsDBNull(2) ? null : ParseTime(r.GetString(2)), r.IsDBNull(3) ? null : ParseTime(r.GetString(3))));
+        return list;
+    }
+
+    /// <summary>
+    /// Remembers that <paramref name="owner"/> found the player by gamertag at <paramref name="at"/>.
+    /// Only the <see cref="RecentSearchesKept"/> latest searches are kept.
+    /// </summary>
+    public void SaveSearch(string owner, string xuid, string gamertag, DateTimeOffset at)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, """
+            INSERT INTO saved_players (owner, xuid, gamertag, searched_at) VALUES ($o, $x, $g, $t)
+            ON CONFLICT (owner, xuid) DO UPDATE SET gamertag = excluded.gamertag, searched_at = excluded.searched_at
+            """, tx, ("$o", owner), ("$x", xuid), ("$g", gamertag), ("$t", Time(at)));
+        Exec(c, """
+            UPDATE saved_players SET searched_at = NULL
+            WHERE owner = $o AND searched_at IS NOT NULL AND xuid NOT IN (
+                SELECT xuid FROM saved_players WHERE owner = $o AND searched_at IS NOT NULL
+                ORDER BY searched_at DESC, xuid LIMIT $n)
+            """, tx, ("$o", owner), ("$n", RecentSearchesKept));
+        DeleteUnused(c, tx, owner);
+        tx.Commit();
+    }
+
+    /// <summary>Marks the player as one of <paramref name="owner"/>'s favourites, or stops it being one.</summary>
+    public void SetFavourite(string owner, string xuid, string gamertag, bool favourite, DateTimeOffset at)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        if (favourite)
+            Exec(c, """
+                INSERT INTO saved_players (owner, xuid, gamertag, favourite_at) VALUES ($o, $x, $g, $t)
+                ON CONFLICT (owner, xuid) DO UPDATE SET gamertag = excluded.gamertag,
+                    favourite_at = COALESCE(saved_players.favourite_at, excluded.favourite_at)
+                """, tx, ("$o", owner), ("$x", xuid), ("$g", gamertag), ("$t", Time(at)));
+        else
+            Exec(c, "UPDATE saved_players SET favourite_at = NULL WHERE owner = $o AND xuid = $x", tx, ("$o", owner), ("$x", xuid));
+        DeleteUnused(c, tx, owner);
+        tx.Commit();
+    }
+
+    /// <summary>Changes the gamertag kept for a saved player, after they've changed it.</summary>
+    public void RenameSaved(string owner, string xuid, string gamertag)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE saved_players SET gamertag = $g WHERE owner = $o AND xuid = $x",
+            ("$o", owner), ("$x", xuid), ("$g", gamertag));
+    }
+
+    /// <summary>Forgets <paramref name="owner"/>'s recent searches. Favourites stay.</summary>
+    public void ForgetSearches(string owner)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "UPDATE saved_players SET searched_at = NULL WHERE owner = $o", tx, ("$o", owner));
+        DeleteUnused(c, tx, owner);
+        tx.Commit();
+    }
+
+    // A player who is neither a favourite nor a recent search isn't kept at all.
+    private static void DeleteUnused(SqliteConnection c, SqliteTransaction tx, string owner) =>
+        Exec(c, "DELETE FROM saved_players WHERE owner = $o AND favourite_at IS NULL AND searched_at IS NULL", tx, ("$o", owner));
 
     // ---- Summary and export -------------------------------------------------------------
 

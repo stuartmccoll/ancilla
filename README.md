@@ -230,11 +230,13 @@ Another player's pages live under `/players/{xuid}`, with the same paths as your
 - **Players**: everyone who's been in at least two of your last 50/100/200 games (or all stored ones), with your record
   with them as teammates and against them as opponents. Select a player for a head-to-head: per-game
   averages side by side and the list of shared matches. Search for anyone else by gamertag (case doesn't
-  matter, and a newer gamertag needs its `#1234` suffix) to open their pages.
+  matter, and a newer gamertag needs its `#1234` suffix) to open their pages. Your favourites (select
+  **Favourite** on a player's pages) and your 10 latest searches are listed there too, kept in the archive
+  under your XUID; you can remove a favourite or clear the searches. Nothing tells you when a favourite plays.
 - **Compare players** (`/players/compare?players={xuid},{xuid}`, from Players, a head-to-head or another
   player's service record): up to 4 players' service records side by side, with the Stats page's filter.
-  Most figures are per match, and the best in each row is in bold. Add anyone by gamertag or pick people
-  from your recent games, and remove anyone.
+  Most figures are per match, and the best in each row is in bold. Add anyone by gamertag or pick from
+  your favourites and people from your recent games, and remove anyone.
 - **Another player's pages**: select a name on any scoreboard or a player in Players, or search for their gamertag on Players, to see their
   overview (Home without the Progress card), service record, medals, history, trends and insights,
   under their own tabs with **Back to you**. A match opened from their history shows their row, score
@@ -247,7 +249,7 @@ Another player's pages live under `/players/{xuid}`, with the same paths as your
   how each derived number is worked out, and the disclaimer.
 - **Settings**: everything Ancilla keeps on this device (archive, films, logs, settings, the old
   snapshots file, sign-in and theme) with where it is and how big it is. **Export everything** saves
-  your matches, progress snapshots and settings as one JSON file; **Delete everything** (after a
+  your matches, progress snapshots, settings, favourites and recent searches as one JSON file; **Delete everything** (after a
   confirmation) signs you out and deletes all of it, Ancilla's folder included. Then the match archive
   (what's stored), **Load older matches** to backfill your whole history, **Export as CSV / JSON**
   (one row per match, with no other players' names or IDs); the Theater film cache with its size limit
@@ -299,7 +301,8 @@ To add a theme (e.g. Xbox 360):
   skill results and progress snapshots, plus scoreboards and versioned map, mode and playlist names,
   which are the same for everyone. Only the signed-in player's history goes in: another player's
   history, skill results and the scoreboards fetched for it stay in memory (`MemoryHistory`), so
-  looking someone up leaves no record on disk of when they play. Trends, Insights and Players can read all of it
+  looking someone up leaves no record on disk of when they play. Your favourites and recent searches
+  are kept there (`saved_players`: their XUID and gamertag, and when you saved them). Trends, Insights and Players can read all of it
   (**Everything stored**), and after a restart what you've loaded shows without asking Halo again.
   While the app is open, new matches are looked for in the background; **Settings > Load older
   matches** pages back through your whole history. Requests share the app's 8-at-a-time limit and

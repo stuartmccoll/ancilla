@@ -58,14 +58,15 @@
         </div>
         <p class="muted">
             Exporting saves one JSON file with your matches (one row each, without other players' names or IDs),
-            your progress snapshots and your settings. Films and log files aren't included.
+            your progress snapshots, your settings, and your favourites and recent searches. Films and log files
+            aren't included.
         </p>
         @if (_confirming)
         {
             <div id="delete-confirm" class="confirm" role="group" aria-labelledby="confirm-h">
                 <h3 id="confirm-h">Delete everything?</h3>
                 <p>
-                    This signs you out and deletes your match archive, progress snapshots, cached films, log files and
+                    This signs you out and deletes your match archive, progress snapshots, favourites, recent searches, cached films, log files and
                     settings from this device@(Waypoint.IsAvailable ? ", and the kept Microsoft sign-in" : ""), and
                     forgets your theme. Your matches stay on Halo Waypoint, but anything older than its recent history
                     can't be loaded again. Export first if you want a copy.

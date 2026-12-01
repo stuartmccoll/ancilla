@@ -86,6 +86,16 @@ public sealed class LayoutTests : ComponentTest
     }
 
     [Fact]
+    public async Task Opening_their_page_before_signing_in_shows_their_name_after()
+    {
+        SignedOut();
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"players/{Kat.Xuid}/stats");
+        var cut = RenderLayout();
+        await cut.InvokeAsync(() => Session.SignInAsync(Ancilla.Testing.Spartans.Token));
+        cut.WaitForAssertion(() => Assert.Equal("Kat B320", cut.Find(".player-name").TextContent), Wait);
+    }
+
+    [Fact]
     public async Task Your_own_xuid_gets_no_player_bar()
     {
         await SignInAsync();

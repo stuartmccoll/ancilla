@@ -90,7 +90,7 @@
         }
         else
         {
-            <p class="hint">Or pick someone from your last @Recent games, most seen first.</p>
+            <p class="hint">Or pick one of your favourites, or someone from your last @Recent games (most seen first).</p>
             <div class="chips" role="group" aria-label="Players to add">
                 @foreach (var x in options)
                 {
@@ -168,7 +168,7 @@
         }));
     }
 
-    // People from your recent games, to add without knowing their XUID.
+    // Your favourites and people from your recent games, to add without knowing their XUID.
     private async Task LoadSuggestionsAsync()
     {
         if (_suggestions is not null) return;
@@ -178,9 +178,10 @@
             var companions = Companion.FromMatches(recent, Session.Xuid).Values
                 .Where(c => c.Games >= 2).OrderByDescending(c => c.Games).ThenByDescending(c => c.LastPlayed)
                 .Take(MaxSuggestions).Select(c => c.Xuid).ToList();
-            var users = await Session.GetUsersAsync([.. companions, .. _xuids]);
+            var favourites = Session.Favourites().Select(p => p.Xuid).ToList();
+            var users = await Session.GetUsersAsync([.. favourites, .. companions, .. _xuids]);
             _users = users;
-            _suggestions = [Session.Xuid, .. companions];
+            _suggestions = [.. new[] { Session.Xuid }.Concat(favourites).Concat(companions).Distinct()];
         }
         catch (HttpRequestException) { _suggestions = [Session.Xuid]; }   // you can still add yourself back
         StateHasChanged();
