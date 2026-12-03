@@ -79,6 +79,18 @@ public static class ArchiveSchema
             PRIMARY KEY (owner, xuid)
         );
         """,
+        // 4: goals for a session or a week, filed under you (the owner).
+        """
+        CREATE TABLE goals (
+            owner      TEXT NOT NULL,
+            id         INTEGER NOT NULL,
+            metric     TEXT NOT NULL,
+            target     REAL NOT NULL,
+            period     TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (owner, id)
+        );
+        """,
     ];
 
     /// <summary>The version a database is at once every migration has run.</summary>

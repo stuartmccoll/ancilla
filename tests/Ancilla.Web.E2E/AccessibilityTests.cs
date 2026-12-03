@@ -14,7 +14,7 @@ public sealed class AccessibilityTests(AppFixture app)
 {
     public static readonly string[] Pages =
     [
-        "", "progress", "stats", "stats/medals", "matches", "matches/trends", "matches/insights", "matches/players",
+        "", "progress", "stats", "stats/medals", "matches", "matches/trends", "matches/insights", "matches/sessions", "matches/goals", "matches/players",
         $"matches/{HaloWorld.Ids.Match(0)}", $"matches/{HaloWorld.Ids.Match(1)}/timeline", $"matches/players/{Spartans.Carter.Xuid}", "about", "settings", "diagnostics",
         $"players/{Spartans.Kat.Xuid}", $"players/{Spartans.Kat.Xuid}/stats/medals", $"players/{Spartans.Kat.Xuid}/matches",
         $"players/{Spartans.Kat.Xuid}/matches/trends", $"players/{Spartans.Kat.Xuid}/matches/insights", $"players/{Spartans.Carter.Xuid}/versus",

@@ -45,6 +45,8 @@ public sealed class LayoutTests : ComponentTest
     [Theory]
     [InlineData("matches/trends", "Matches", "Trends")]
     [InlineData("trends", "Matches", "Trends")]
+    [InlineData("matches/sessions", "Matches", "Sessions")]
+    [InlineData("goals", "Matches", "Goals")]
     [InlineData("matches/000ba771-0000-4000-8000-000000000001", "Matches", "History")]
     [InlineData("players", "Matches", "Players")]
     [InlineData("matches/players/123", "Matches", "Players")]

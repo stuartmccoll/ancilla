@@ -158,12 +158,14 @@
             new("Service record", "stats", p => p == "stats"),
             new("Medals", "stats/medals", p => Is(p, "stats/medals", "medals")),
         ]),
-        new("Matches", "matches", p => Under(p, "matches") || Is(p, "trends", "insights") || Under(p, "players"),
+        new("Matches", "matches", p => Under(p, "matches") || Is(p, "trends", "insights", "sessions", "goals") || Under(p, "players"),
         [
             // Match detail pages (/matches/{id}) count as History.
-            new("History", "matches", p => Under(p, "matches") && !Is(p, "matches/trends", "matches/insights") && !Under(p, "matches/players")),
+            new("History", "matches", p => Under(p, "matches") && !Is(p, "matches/trends", "matches/insights", "matches/sessions", "matches/goals") && !Under(p, "matches/players")),
             new("Trends", "matches/trends", p => Is(p, "matches/trends", "trends")),
             new("Insights", "matches/insights", p => Is(p, "matches/insights", "insights")),
+            new("Sessions", "matches/sessions", p => Is(p, "matches/sessions", "sessions")),
+            new("Goals", "matches/goals", p => Is(p, "matches/goals", "goals")),
             new("Players", "matches/players", p => Under(p, "matches/players") || Under(p, "players")),
         ]),
         new("About", "about", p => p == "about", []),

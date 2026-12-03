@@ -1,0 +1,15 @@
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-bottom: 1rem; }
+.progress { font-size: .85rem; }
+.stale { opacity: .55; transition: opacity .2s; }
+.list { padding: .5rem 0 1rem; }
+.list h2, .list .hint { padding: 0 1.1rem; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .55rem .9rem; text-align: right; white-space: nowrap; }
+th { font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 600; }
+tbody tr { border-top: 1px solid var(--border); }
+tr.sel { background: var(--track); }
+.l { text-align: left; }
+.extremes { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.25rem; margin: 0; }
+.extremes dt { font-weight: 600; }
+.extremes dd { margin: 0; overflow-wrap: anywhere; }

@@ -1,0 +1,224 @@
+@page "/matches/goals"
+@page "/goals"
+@implements IDisposable
+@inherits PlayerPage
+
+<PageTitle>Goals · Ancilla</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Goals</h1>
+        <p>Set a target for a session or a week, and see how each one has gone. Goals are kept on this device.</p>
+    </div>
+</div>
+
+<section class="card">
+    <h2>New goal</h2>
+    <form class="new-goal" @onsubmit="AddAsync">
+        <label>Measure
+            <select @bind="_metric">
+                @foreach (var m in Enum.GetValues<GoalMetric>())
+                {
+                    <option value="@m">@MetricLabel(m)</option>
+                }
+            </select>
+        </label>
+        <label>Target (@Unit(_metric))
+            <input type="number" step="any" @bind="_target" />
+        </label>
+        <label>Over
+            <select @bind="_period">
+                <option value="@GoalPeriod.Session">Each session</option>
+                <option value="@GoalPeriod.Week">Each week</option>
+            </select>
+        </label>
+        <button type="submit">Add goal</button>
+    </form>
+    @if (_formError is not null)
+    {
+        <p class="error" role="alert">@_formError</p>
+    }
+</section>
+
+<div class="filters">
+    <div class="chips" role="group" aria-label="Range">
+        @foreach (var r in new[] { 100, 200, HaloSession.AllStored })
+        {
+            <button class="chip @(_range == r ? "on" : "")" @onclick="() => SetRangeAsync(r)" disabled="@_loading">@(r == HaloSession.AllStored ? "Everything stored" : $"Last {r}")</button>
+        }
+    </div>
+    @if (_loading)
+    {
+        <span class="muted progress" role="status">@_status</span>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <p class="error" role="alert">@_error</p>
+}
+
+@if (_goals.Count == 0)
+{
+    <section class="card"><p class="muted">No goals yet. Add one above, for example a K/D of 1.5 each session.</p></section>
+}
+else if (_games is null)
+{
+    @if (!_loading && _error is null) { <p class="muted">Loading…</p> }
+}
+else
+{
+    @foreach (var goal in _goals)
+    {
+        var results = GoalMath.Progress(goal, _games, TimeZoneInfo.Local);
+        var latest = results.Count > 0 ? results[^1] : null;
+        var columns = results.Select(r => new ChartColumn(
+            Title: (goal.Period == GoalPeriod.Session ? "Session from " + Fmt.When(r.Start) : r.Label),
+            AxisLabel: r.Label,
+            Note: $"{r.Games} {(r.Games == 1 ? "game" : "games")} · {(r.Met ? "Goal met" : r.Value is null ? "Nothing to measure" : "Goal missed")}")).ToList();
+        var series = new List<ChartSeries>
+        {
+            new(goal.MetricName, "--viz-1", SeriesKind.Bars, results.Select(r => r.Value).ToArray(), v => Format(goal.Metric, v)),
+        };
+        var met = results.Count(r => r.Met);
+        <section class="card goal" aria-labelledby="goal-@goal.Id">
+            <div class="goal-head">
+                <h2 id="goal-@goal.Id">@goal.MetricName of @Format(goal.Metric, goal.Target) or more, @goal.PeriodName</h2>
+                <button class="secondary" aria-label="Remove the goal: @goal.MetricName of @Format(goal.Metric, goal.Target) @goal.PeriodName" @onclick="() => Remove(goal.Id)">Remove</button>
+            </div>
+            @if (latest is null)
+            {
+                <p class="muted">No PvP games in this range yet.</p>
+            }
+            else
+            {
+                <p>
+                    <strong>@(latest.Met ? "Met" : "Not met")</strong> in the latest @(goal.Period == GoalPeriod.Session ? "session" : "week")
+                    (@(latest.Value is { } lv ? Format(goal.Metric, lv) : "nothing to measure")).
+                    Met in @met of @results.Count @(goal.Period == GoalPeriod.Session ? "sessions" : "weeks").
+                </p>
+                <MatchChart Title="@($"{goal.MetricName} {goal.PeriodName} against a target of {Format(goal.Metric, goal.Target)}")"
+                            Columns="columns" Series="series" RefLine="goal.Target" IncludeZero="true"
+                            YFormat="v => Format(goal.Metric, v)" Empty="No games to measure." />
+                <p class="hint">The grey line is the target.</p>
+                <details class="progress-table">
+                    <summary>Show results</summary>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th class="l">@(goal.Period == GoalPeriod.Session ? "Session" : "Week")</th><th>Games</th><th>@goal.MetricName</th><th>Goal</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in results.AsEnumerable().Reverse())
+                                {
+                                    <tr>
+                                        <td class="l">@(goal.Period == GoalPeriod.Session ? Fmt.When(r.Start) : r.Label)</td>
+                                        <td>@r.Games</td>
+                                        <td>@(r.Value is { } v ? Format(goal.Metric, v) : "–")</td>
+                                        <td>@(r.Met ? "Met" : r.Value is null ? "–" : "Not met")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
+        </section>
+    }
+}
+
+@code {
+    private GoalMetric _metric = GoalMetric.KD;
+    private GoalPeriod _period = GoalPeriod.Session;
+    private double _target = 1.5;
+    private int _range = 200;
+    private bool _loading;
+    private string? _status;
+    private string? _error;
+    private string? _formError;
+    private IReadOnlyList<SessionGame>? _games;
+    private IReadOnlyList<Goal> _goals = [];
+
+    protected override void OnInitialized()
+    {
+        Session.GoalsChanged += OnGoalsChanged;
+    }
+
+    public void Dispose() => Session.GoalsChanged -= OnGoalsChanged;
+
+    private void OnGoalsChanged() => _ = InvokeAsync(() => { _goals = Session.Goals(); StateHasChanged(); });
+
+    protected override Task LoadPlayerAsync()
+    {
+        _games = null;
+        _goals = Session.Goals();
+        return LoadAsync();
+    }
+
+    private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        if (_loading || Player is not { } player) return;
+        _loading = true;
+        _error = null;
+        _status = "Loading match history…";
+        try
+        {
+            var loaded = await SessionLoader.LoadAsync(player, Session, _range, (done, total) =>
+            {
+                _status = $"Loading match {done} of {total}…";
+                _ = InvokeAsync(StateHasChanged);
+            });
+            if (player != Player) return;
+            _games = loaded.Games;
+        }
+        catch (Exception ex)
+        {
+            if (player == Player) _error = Explain(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task AddAsync()
+    {
+        _formError = null;
+        if (!double.IsFinite(_target) || (_metric != GoalMetric.Csr && _target <= 0))
+        {
+            _formError = "Enter a target above zero.";
+            return Task.CompletedTask;
+        }
+        if (_metric is GoalMetric.WinRate or GoalMetric.Accuracy && _target > 100)
+        {
+            _formError = "A percentage can't be more than 100.";
+            return Task.CompletedTask;
+        }
+        Session.AddGoal(_metric, _target, _period);
+        return Task.CompletedTask;
+    }
+
+    private void Remove(long id) => Session.DeleteGoal(id);
+
+    private static string MetricLabel(GoalMetric m) => m switch
+    {
+        GoalMetric.KD => "K/D",
+        GoalMetric.WinRate => "Win rate",
+        GoalMetric.Accuracy => "Accuracy",
+        _ => "CSR change",
+    };
+
+    private static string Unit(GoalMetric m) => m switch
+    {
+        GoalMetric.WinRate or GoalMetric.Accuracy => "%",
+        GoalMetric.Csr => "CSR points gained",
+        _ => "kills per death",
+    };
+
+    private static string Format(GoalMetric m, double v) => m switch
+    {
+        GoalMetric.KD => v.ToString("F2"),
+        GoalMetric.WinRate or GoalMetric.Accuracy => Fmt.Pct(v, 0),
+        _ => v.ToString("+0;-0;0"),
+    };
+}
