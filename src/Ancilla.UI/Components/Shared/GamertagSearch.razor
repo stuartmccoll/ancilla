@@ -1,6 +1,7 @@
 @inject HaloSession Session
 
-@* Finds a player by gamertag and hands them to the page. The gamertag goes only to Halo's profile service. *@
+@* Finds a player by gamertag and hands them to the page. The gamertag goes only to Halo's profile service.
+   Someone found is kept as a recent search (their XUID and gamertag, not what was typed). *@
 <form class="gt-search" role="search" @onsubmit="SearchAsync" aria-label="@Label">
     <label for="@Id">@Label</label>
     <div class="row">
@@ -46,6 +47,7 @@
             {
                 (_message, _failed) = (null, false);
                 _text = "";
+                Session.RememberSearch(player);
                 await OnFound.InvokeAsync(player);
             }
             else

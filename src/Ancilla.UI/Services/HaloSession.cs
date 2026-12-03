@@ -370,6 +370,81 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
     /// <summary>The player's stored matches as flat rows, for export.</summary>
     public IReadOnlyList<ArchiveRow> ExportRows() => archive.Rows(Xuid);
 
+    // ---- Favourites and recent searches (yours, kept in the archive) --------------------
+
+    /// <summary>Raised when a favourite or recent search is added or removed.</summary>
+    public event Action? SavedPlayersChanged;
+
+    /// <summary>
+    /// The players you've found by gamertag or marked as favourites, kept on this device under your
+    /// XUID. Their gamertags are added to the log's redactor, as any gamertag shown is.
+    /// </summary>
+    public IReadOnlyList<SavedPlayer> SavedPlayers()
+    {
+        var saved = archive.SavedPlayers(Xuid);
+        foreach (var p in saved)
+        {
+            diagnostics.Redactor.Register(p.Gamertag);
+            diagnostics.Redactor.Register(p.Xuid);
+        }
+        return saved;
+    }
+
+    /// <summary>Your favourites, by gamertag.</summary>
+    public IReadOnlyList<SavedPlayer> Favourites() => [.. SavedPlayers().Where(p => p.IsFavourite)];
+
+    /// <summary>Your recent searches, newest first.</summary>
+    public IReadOnlyList<SavedPlayer> RecentSearches() =>
+        [.. SavedPlayers().Where(p => p.IsRecentSearch).OrderByDescending(p => p.SearchedAt)];
+
+    public bool IsFavourite(string xuid) => SavedPlayers().Any(p => p.Xuid == xuid && p.IsFavourite);
+
+    /// <summary>Marks another player as a favourite, or stops them being one. Not you.</summary>
+    /// <exception cref="ArgumentException"><paramref name="xuid"/> isn't an XUID.</exception>
+    public void SetFavourite(string xuid, string gamertag, bool favourite)
+    {
+        HaloIds.RequireXuid(xuid);
+        if (xuid == Xuid) return;
+        archive.SetFavourite(Xuid, xuid, gamertag, favourite, DateTimeOffset.UtcNow);
+        SavedPlayersChanged?.Invoke();
+    }
+
+    /// <summary>Remembers a player found by gamertag, as a recent search. Finding yourself isn't kept.</summary>
+    public void RememberSearch(UserProfile player)
+    {
+        if (!HaloIds.IsXuid(player.Xuid) || player.Xuid == Xuid) return;
+        archive.SaveSearch(Xuid, player.Xuid, player.Gamertag, DateTimeOffset.UtcNow);
+        SavedPlayersChanged?.Invoke();
+    }
+
+    /// <summary>Forgets your recent searches. Favourites stay.</summary>
+    public void ForgetSearches()
+    {
+        archive.ForgetSearches(Xuid);
+        SavedPlayersChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Checks saved players' gamertags against Halo Waypoint, and keeps the new one for anyone who
+    /// has changed theirs. True when anyone had. A failed lookup changes nothing.
+    /// </summary>
+    public async Task<bool> RefreshSavedNamesAsync()
+    {
+        var owner = Xuid;
+        var saved = SavedPlayers();
+        if (saved.Count == 0) return false;
+        var users = await GetUsersAsync(saved.Select(p => p.Xuid));
+        var renamed = false;
+        foreach (var p in saved)
+            if (users.GetValueOrDefault(p.Xuid)?.Gamertag is { Length: > 0 } now && now != p.Gamertag)
+            {
+                archive.RenameSaved(owner, p.Xuid, now);
+                renamed = true;
+            }
+        if (renamed) SavedPlayersChanged?.Invoke();
+        return renamed;
+    }
+
     /// <summary>"50–43" (your team first) for team games, "3rd" for free-for-all.</summary>
     public static string? ScoreLine(MatchStats m, MatchPlayer? me)
     {

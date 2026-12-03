@@ -76,6 +76,86 @@ public sealed class ArchiveTests : IDisposable
         // The tables added by later migrations work.
         store.PutUgc("map", HaloWorld.LiveFire.Ugc);
         Assert.Equal("Live Fire", store.GetUgc("map", HaloWorld.LiveFire.Ref(2))?.PublicName);
+        store.SetFavourite(Me, Spartans.Kat.Xuid, Spartans.Kat.Gamertag, true, DateTimeOffset.UtcNow);
+        Assert.Equal([Spartans.Kat.Xuid], store.SavedPlayers(Me).Select(p => p.Xuid));
+    }
+
+    // ---- Saved players --------------------------------------------------------------------
+
+    private static readonly DateTimeOffset Reach = new(2552, 8, 30, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Searches_and_favourites_are_kept_per_owner()
+    {
+        using var store = Open();
+        store.SaveSearch(Me, Spartans.Kat.Xuid, Spartans.Kat.Gamertag, Reach);
+        store.SetFavourite(Me, Spartans.Jorge.Xuid, Spartans.Jorge.Gamertag, true, Reach);
+        store.SaveSearch(Spartans.Fred.Xuid, Spartans.Kelly.Xuid, Spartans.Kelly.Gamertag, Reach);
+
+        var mine = store.SavedPlayers(Me);
+        Assert.Equal([Spartans.Jorge.Gamertag, Spartans.Kat.Gamertag], mine.Select(p => p.Gamertag));
+        Assert.True(mine[0].IsFavourite);
+        Assert.False(mine[0].IsRecentSearch);
+        Assert.Equal(Reach, mine[1].SearchedAt);
+        Assert.Equal([Spartans.Kelly.Xuid], store.SavedPlayers(Spartans.Fred.Xuid).Select(p => p.Xuid));
+    }
+
+    [Fact]
+    public void Only_the_latest_searches_are_kept()
+    {
+        using var store = Open();
+        var spartans = Enumerable.Range(1, ArchiveStore.RecentSearchesKept + 2).Select(n => Spartans.Xuid(2000 + n)).ToList();
+        store.SetFavourite(Me, spartans[0], "Spartan 1", true, Reach);
+        for (var i = 0; i < spartans.Count; i++)
+            store.SaveSearch(Me, spartans[i], $"Spartan {i + 1}", Reach.AddMinutes(i));
+
+        var saved = store.SavedPlayers(Me);
+        Assert.Equal(ArchiveStore.RecentSearchesKept, saved.Count(p => p.IsRecentSearch));
+        Assert.DoesNotContain(saved, p => p.Xuid == spartans[1]);   // the oldest search that isn't a favourite goes
+        var first = Assert.Single(saved, p => p.Xuid == spartans[0]);   // the favourite stays, without its search
+        Assert.True(first.IsFavourite);
+        Assert.False(first.IsRecentSearch);
+    }
+
+    [Fact]
+    public void Searching_again_moves_a_player_up_and_keeps_their_new_gamertag()
+    {
+        using var store = Open();
+        store.SaveSearch(Me, Spartans.Kat.Xuid, "Kat", Reach);
+        store.SaveSearch(Me, Spartans.Kat.Xuid, Spartans.Kat.Gamertag, Reach.AddHours(1));
+        var kat = Assert.Single(store.SavedPlayers(Me));
+        Assert.Equal(Spartans.Kat.Gamertag, kat.Gamertag);
+        Assert.Equal(Reach.AddHours(1), kat.SearchedAt);
+    }
+
+    [Fact]
+    public void Forgetting_searches_keeps_favourites_and_unfavouriting_keeps_searches()
+    {
+        using var store = Open();
+        store.SaveSearch(Me, Spartans.Kat.Xuid, Spartans.Kat.Gamertag, Reach);
+        store.SaveSearch(Me, Spartans.Jorge.Xuid, Spartans.Jorge.Gamertag, Reach);
+        store.SetFavourite(Me, Spartans.Jorge.Xuid, Spartans.Jorge.Gamertag, true, Reach);
+        store.SetFavourite(Me, Spartans.Emile.Xuid, Spartans.Emile.Gamertag, true, Reach);
+
+        store.SetFavourite(Me, Spartans.Emile.Xuid, Spartans.Emile.Gamertag, false, Reach);
+        store.ForgetSearches(Me);
+
+        var jorge = Assert.Single(store.SavedPlayers(Me));
+        Assert.Equal(Spartans.Jorge.Xuid, jorge.Xuid);
+        Assert.True(jorge.IsFavourite);
+        Assert.False(jorge.IsRecentSearch);
+    }
+
+    [Fact]
+    public void A_favourite_keeps_when_it_was_first_added()
+    {
+        using var store = Open();
+        store.SetFavourite(Me, Spartans.Kat.Xuid, "Kat", true, Reach);
+        store.SetFavourite(Me, Spartans.Kat.Xuid, Spartans.Kat.Gamertag, true, Reach.AddDays(1));
+        store.RenameSaved(Me, Spartans.Kat.Xuid, "Kat B320 renamed");
+        var kat = Assert.Single(store.SavedPlayers(Me));
+        Assert.Equal(Reach, kat.FavouriteAt);
+        Assert.Equal("Kat B320 renamed", kat.Gamertag);
     }
 
     public static TheoryData<int> EarlierVersions() => new(Enumerable.Range(0, ArchiveSchema.Latest));

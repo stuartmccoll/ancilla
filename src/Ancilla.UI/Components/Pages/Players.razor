@@ -15,6 +15,40 @@
 
 <section class="card search">
     <GamertagSearch OnFound="Open" />
+    <div class="saved">
+        <section aria-labelledby="favourites-h">
+            <h2 id="favourites-h">Favourites</h2>
+            @if (_favourites.Count == 0)
+            {
+                <p class="muted">None yet. Open a player's pages and select Favourite to keep them here.</p>
+            }
+            else
+            {
+                <ul class="saved-list">
+                    @foreach (var p in _favourites)
+                    {
+                        <li>
+                            <a href="players/@p.Xuid">@p.Gamertag</a>
+                            <button class="secondary" @onclick="() => Unfavourite(p)" aria-label="Remove @p.Gamertag from favourites">Remove</button>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+        @if (_recent.Count > 0)
+        {
+            <section aria-labelledby="recent-h">
+                <h2 id="recent-h">Recent searches</h2>
+                <ul class="saved-list">
+                    @foreach (var p in _recent)
+                    {
+                        <li><a href="players/@p.Xuid">@p.Gamertag</a></li>
+                    }
+                </ul>
+                <button class="secondary" @onclick="ForgetSearches">Clear recent searches</button>
+            </section>
+        }
+    </div>
 </section>
 
 <div class="filters">
@@ -102,8 +136,42 @@
     private string? _error;
     private List<Companion>? _companions;
     private IReadOnlyDictionary<string, UserProfile>? _users;
+    private IReadOnlyList<SavedPlayer> _favourites = [];
+    private IReadOnlyList<SavedPlayer> _recent = [];
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync()
+    {
+        ShowSaved(Session.SavedPlayers());
+        _ = RefreshSavedAsync();
+        return LoadAsync();
+    }
+
+    private void ShowSaved(IReadOnlyList<SavedPlayer> saved)
+    {
+        _favourites = [.. saved.Where(p => p.IsFavourite)];
+        _recent = [.. saved.Where(p => p.IsRecentSearch).OrderByDescending(p => p.SearchedAt)];
+    }
+
+    // Gamertags change; show the new one for anyone who has changed theirs. Read the list afresh
+    // afterwards, since a favourite may have been removed meanwhile.
+    private async Task RefreshSavedAsync()
+    {
+        if (!await Session.RefreshSavedNamesAsync()) return;
+        ShowSaved(Session.SavedPlayers());
+        StateHasChanged();
+    }
+
+    private void Unfavourite(SavedPlayer p)
+    {
+        Session.SetFavourite(p.Xuid, p.Gamertag, favourite: false);
+        ShowSaved(Session.SavedPlayers());
+    }
+
+    private void ForgetSearches()
+    {
+        Session.ForgetSearches();
+        ShowSaved(Session.SavedPlayers());
+    }
 
     private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
     private Task RefreshAsync() { Session.Mine.ForgetHistory(); return LoadAsync(); }
