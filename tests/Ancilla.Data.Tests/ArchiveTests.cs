@@ -78,6 +78,40 @@ public sealed class ArchiveTests : IDisposable
         Assert.Equal("Live Fire", store.GetUgc("map", HaloWorld.LiveFire.Ref(2))?.PublicName);
         store.SetFavourite(Me, Spartans.Kat.Xuid, Spartans.Kat.Gamertag, true, DateTimeOffset.UtcNow);
         Assert.Equal([Spartans.Kat.Xuid], store.SavedPlayers(Me).Select(p => p.Xuid));
+        Assert.Equal(GoalMetric.KD, store.AddGoal(Me, GoalMetric.KD, 1.5, GoalPeriod.Session, DateTimeOffset.UtcNow).Metric);
+    }
+
+    // ---- Goals ----------------------------------------------------------------------------
+
+    [Fact]
+    public void Goals_are_kept_per_owner_and_can_be_removed()
+    {
+        using var store = Open();
+        var kd = store.AddGoal(Me, GoalMetric.KD, 1.5, GoalPeriod.Session, Reach);
+        var csr = store.AddGoal(Me, GoalMetric.Csr, -5, GoalPeriod.Week, Reach.AddHours(1));
+        store.AddGoal(Spartans.Fred.Xuid, GoalMetric.WinRate, 60, GoalPeriod.Week, Reach);
+
+        Assert.Equal([kd, csr], store.Goals(Me));
+        Assert.Equal(Reach, kd.CreatedAt);
+        Assert.Single(store.Goals(Spartans.Fred.Xuid));
+
+        store.DeleteGoal(Me, kd.Id);
+        Assert.Equal([csr], store.Goals(Me));
+        Assert.Single(store.Goals(Spartans.Fred.Xuid));
+        // A removed goal's number isn't reused while a later one exists.
+        Assert.NotEqual(kd.Id, store.AddGoal(Me, GoalMetric.Accuracy, 45, GoalPeriod.Session, Reach).Id);
+    }
+
+    [Theory]
+    [InlineData(GoalMetric.KD, 0)]
+    [InlineData(GoalMetric.WinRate, -1)]
+    [InlineData(GoalMetric.KD, double.NaN)]
+    [InlineData(GoalMetric.Csr, double.PositiveInfinity)]
+    public void A_goal_needs_a_sensible_target(GoalMetric metric, double target)
+    {
+        using var store = Open();
+        Assert.Throws<ArgumentOutOfRangeException>(() => store.AddGoal(Me, metric, target, GoalPeriod.Session, Reach));
+        Assert.Empty(store.Goals(Me));
     }
 
     // ---- Saved players --------------------------------------------------------------------

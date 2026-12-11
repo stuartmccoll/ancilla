@@ -445,6 +445,28 @@ public sealed class HaloSession(IHttpClientFactory httpFactory, HaloCache cache,
         return renamed;
     }
 
+    // ---- Goals (yours, kept in the archive) ----------------------------------------------
+
+    /// <summary>Raised when a goal is added or removed.</summary>
+    public event Action? GoalsChanged;
+
+    /// <summary>The goals you've set, oldest first.</summary>
+    public IReadOnlyList<Goal> Goals() => archive.Goals(Xuid);
+
+    /// <inheritdoc cref="ArchiveStore.AddGoal"/>
+    public Goal AddGoal(GoalMetric metric, double target, GoalPeriod period)
+    {
+        var goal = archive.AddGoal(Xuid, metric, target, period, DateTimeOffset.UtcNow);
+        GoalsChanged?.Invoke();
+        return goal;
+    }
+
+    public void DeleteGoal(long id)
+    {
+        archive.DeleteGoal(Xuid, id);
+        GoalsChanged?.Invoke();
+    }
+
     /// <summary>"50–43" (your team first) for team games, "3rd" for free-for-all.</summary>
     public static string? ScoreLine(MatchStats m, MatchPlayer? me)
     {

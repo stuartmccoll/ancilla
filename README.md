@@ -162,7 +162,7 @@ Nothing needs a Spartan token or a network connection to Halo. The tests come in
 
 | Project | What it covers | Tools |
 |---|---|---|
-| `tests/Ancilla.Core.Tests` | The API client (URLs, headers, ID checks, error messages), the API contract (every endpoint parses its fixture, which holds every field the models need) and the drift check, progress and service record maths, caching, snapshots | xUnit |
+| `tests/Ancilla.Core.Tests` | The API client (URLs, headers, ID checks, error messages), the API contract (every endpoint parses its fixture, which holds every field the models need) and the drift check, progress and service record maths, session grouping and goal maths, caching, snapshots | xUnit |
 | `tests/Ancilla.Data.Tests` | The SQLite archive: schema migrations (an empty database and every earlier schema), storage per player, the one-off snapshot import, CSV and JSON export | xUnit |
 | `tests/Ancilla.Theater.Tests` | Theater film decoding, on films built bit by bit | xUnit |
 | `tests/Ancilla.UI.Tests` | Formatting and chart helpers, `HaloSession` (sign-in, filters, caching, throttling, quiet failures), the desktop shell's asset provider, theme preference and export, the settings file, listing, exporting and deleting everything stored (a test checks no files are left), and every page and shared component rendered without a browser | xUnit, bUnit |
@@ -189,7 +189,7 @@ tests in their own Ubuntu job.
 
 ## Pages
 
-Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Players (and Compare players) · About · Settings, Diagnostics (from the user menu and the footer)
+Home · Progress · Stats › Service record, Medals · Matches › History, Trends, Insights, Sessions, Goals, Players (and Compare players) · About · Settings, Diagnostics (from the user menu and the footer)
 
 Another player's pages live under `/players/{xuid}`, with the same paths as yours: Overview
 (`/players/{xuid}`, their Home), Service record (`/stats`), Medals (`/stats/medals`), History
@@ -227,6 +227,13 @@ Another player's pages live under `/players/{xuid}`, with the same paths as your
   - win rate and K/D by map, mode or playlist (dot plot; hollow dots mean fewer than 3 games)
   - actual vs expected kills per game (scatter around the y = x line)
   - win rate by team MMR gap, showing how much lobby balance decided your results
+- **Sessions** (`/matches/sessions`): your last 50/100/200 PvP games (or everything in the archive) grouped into play
+  sessions, where a gap of 30 minutes or more between one game finishing and the next starting begins a new one.
+  The list shows each session's games, wins and losses, K/D and CSR change; select one for its summary (accuracy
+  aside, the same figures plus its best and worst game, by kills minus deaths). Yours only.
+- **Goals** (`/matches/goals`): set a target for K/D, win rate, accuracy or CSR change, over each session or each week
+  (Monday to Sunday), and see how every past session or week did against it, as a chart with the target marked and a table.
+  Goals use games from before you set them and are kept in the archive (`goals` table), under your XUID. Yours only.
 - **Players**: everyone who's been in at least two of your last 50/100/200 games (or all stored ones), with your record
   with them as teammates and against them as opponents. Select a player for a head-to-head: per-game
   averages side by side and the list of shared matches. Search for anyone else by gamertag (case doesn't
@@ -265,7 +272,7 @@ Another player's pages live under `/players/{xuid}`, with the same paths as your
   to 40 lines each). In the desktop app, **Open log folder** shows the logs in File Explorer
   (`IFolderOpener`; the web host's isn't available, so it shows the path).
 
-Firefight (PvE) games are left out of Trends and Insights, because kills against AI would swamp the
+Firefight (PvE) games are left out of Trends, Insights, Sessions and Goals, because kills against AI would swamp the
 scale. Every chart has a "Show as table" view. Every page has a footer stating that this is an
 unofficial fan project, not affiliated with Microsoft, Xbox or Halo Studios.
 
@@ -302,7 +309,7 @@ To add a theme (e.g. Xbox 360):
   which are the same for everyone. Only the signed-in player's history goes in: another player's
   history, skill results and the scoreboards fetched for it stay in memory (`MemoryHistory`), so
   looking someone up leaves no record on disk of when they play. Your favourites and recent searches
-  are kept there (`saved_players`: their XUID and gamertag, and when you saved them). Trends, Insights and Players can read all of it
+  are kept there (`saved_players`: their XUID and gamertag, and when you saved them), and so are your goals (`goals`: measure, target and period). Trends, Insights and Players can read all of it
   (**Everything stored**), and after a restart what you've loaded shows without asking Halo again.
   While the app is open, new matches are looked for in the background; **Settings > Load older
   matches** pages back through your whole history. Requests share the app's 8-at-a-time limit and

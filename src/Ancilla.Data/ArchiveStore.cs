@@ -339,6 +339,48 @@ public sealed class ArchiveStore : IDisposable
     private static void DeleteUnused(SqliteConnection c, SqliteTransaction tx, string owner) =>
         Exec(c, "DELETE FROM saved_players WHERE owner = $o AND favourite_at IS NULL AND searched_at IS NULL", tx, ("$o", owner));
 
+    // ---- Goals (per owner) ---------------------------------------------------------------
+
+    /// <summary>The goals <paramref name="owner"/> has set, oldest first.</summary>
+    public IReadOnlyList<Goal> Goals(string owner)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT id, metric, target, period, created_at FROM goals WHERE owner = $o ORDER BY id";
+        cmd.Parameters.AddWithValue("$o", owner);
+        var list = new List<Goal>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            // A row this version can't read (written by a newer one) is skipped, not fatal.
+            if (!Enum.TryParse<GoalMetric>(r.GetString(1), out var metric) || !Enum.TryParse<GoalPeriod>(r.GetString(3), out var period)) continue;
+            list.Add(new Goal(r.GetInt64(0), metric, r.GetDouble(2), period, ParseTime(r.GetString(4))));
+        }
+        return list;
+    }
+
+    /// <summary>Adds a goal for <paramref name="owner"/> and returns it.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The target isn't a finite number, or isn't above zero for a metric that can't be negative.</exception>
+    public Goal AddGoal(string owner, GoalMetric metric, double target, GoalPeriod period, DateTimeOffset at)
+    {
+        if (!double.IsFinite(target) || (metric != GoalMetric.Csr && target <= 0))
+            throw new ArgumentOutOfRangeException(nameof(target), "The target must be a number above zero.");
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        var id = (Scalar<long?>(c, "SELECT MAX(id) FROM goals WHERE owner = $o", ("$o", owner)) ?? 0) + 1;
+        Exec(c, "INSERT INTO goals (owner, id, metric, target, period, created_at) VALUES ($o, $i, $m, $t, $p, $c)", tx,
+            ("$o", owner), ("$i", id), ("$m", metric.ToString()), ("$t", target), ("$p", period.ToString()), ("$c", Time(at)));
+        tx.Commit();
+        return new Goal(id, metric, target, period, at.ToUniversalTime());
+    }
+
+    /// <summary>Removes one of <paramref name="owner"/>'s goals.</summary>
+    public void DeleteGoal(string owner, long id)
+    {
+        using var c = Open();
+        Exec(c, "DELETE FROM goals WHERE owner = $o AND id = $i", ("$o", owner), ("$i", id));
+    }
+
     // ---- Summary and export -------------------------------------------------------------
 
     public ArchiveSummary Summary(string xuid)

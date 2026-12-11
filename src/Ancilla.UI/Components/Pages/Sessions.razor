@@ -1,0 +1,170 @@
+@page "/matches/sessions"
+@page "/sessions"
+@inherits PlayerPage
+
+<PageTitle>Sessions · Ancilla</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Sessions</h1>
+        <p>Your PvP games grouped into play sessions: a gap of 30 minutes or more starts a new one. Select a session for its summary.</p>
+    </div>
+</div>
+
+<div class="filters">
+    <div class="chips" role="group" aria-label="Range">
+        @foreach (var r in new[] { 50, 100, 200, HaloSession.AllStored })
+        {
+            <button class="chip @(_range == r ? "on" : "")" @onclick="() => SetRangeAsync(r)" disabled="@_loading">@(r == HaloSession.AllStored ? "Everything stored" : $"Last {r}")</button>
+        }
+    </div>
+    <button class="secondary" @onclick="RefreshAsync" disabled="@_loading">Refresh</button>
+    @if (_loading)
+    {
+        <span class="muted progress" role="status">@_status</span>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <p class="error" role="alert">@_error</p>
+}
+
+@if (_sessions is { } sessions)
+{
+    <div class="@(_loading ? "stale" : "")">
+        @if (sessions.Count == 0)
+        {
+            <section class="card"><p class="muted">No PvP games in this range.</p></section>
+        }
+        else
+        {
+            var newestFirst = sessions.Reverse().ToList();
+            <section class="card list">
+                <h2>@sessions.Count @(sessions.Count == 1 ? "session" : "sessions")</h2>
+                @if (_pveSkipped > 0) { <p class="hint">@_pveSkipped Firefight games left out.</p> }
+                <div class="table-wrap">
+                    <table>
+                        <caption class="visually-hidden">Play sessions, newest first</caption>
+                        <thead>
+                            <tr>
+                                <th class="l">Started</th>
+                                <th>Games</th>
+                                <th>W–L</th>
+                                <th>K/D</th>
+                                <th>CSR</th>
+                                <th><span class="visually-hidden">Details</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in newestFirst)
+                            {
+                                var sum = s.Summary;
+                                var start = s.Start;
+                                <tr class="@(_selected == start ? "sel" : "")">
+                                    <td class="l">@Fmt.When(start)</td>
+                                    <td><strong>@sum.Games</strong></td>
+                                    <td>@sum.Wins–@sum.Losses</td>
+                                    <td>@Kd(sum)</td>
+                                    <td>@Csr(sum.CsrChange)</td>
+                                    <td>
+                                        <button class="secondary" aria-pressed="@(_selected == start ? "true" : "false")"
+                                                aria-label="@(_selected == start ? "Hide" : "Show") summary of the session from @Fmt.When(start)"
+                                                @onclick="() => Select(start)">@(_selected == start ? "Hide" : "Summary")</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            @if (sessions.FirstOrDefault(s => s.Start == _selected) is { } chosen)
+            {
+                var sum = chosen.Summary;
+                <section class="card" aria-labelledby="summary-title">
+                    <h2 id="summary-title">Session from @Fmt.When(chosen.Start)</h2>
+                    <div class="tiles">
+                        <div class="tile"><span class="label">Games</span><span class="value">@sum.Games</span>
+                            <span class="note">@Fmt.Duration(chosen.End - chosen.Start) from first start to last finish</span></div>
+                        <div class="tile"><span class="label">Won – lost</span><span class="value">@sum.Wins–@sum.Losses</span>
+                            @if (sum.Others > 0) { <span class="note">@sum.Others other</span> }</div>
+                        <div class="tile"><span class="label">K/D</span><span class="value">@Kd(sum)</span>
+                            <span class="note">@Fmt.N(sum.Kills) / @Fmt.N(sum.Deaths)</span></div>
+                        <div class="tile"><span class="label">CSR change</span><span class="value">@Csr(sum.CsrChange)</span>
+                            @if (sum.CsrChange is null) { <span class="note">No ranked games</span> }</div>
+                    </div>
+                    <dl class="extremes">
+                        <dt>Best game</dt>
+                        <dd>@Game(sum.Best)</dd>
+                        <dt>Worst game</dt>
+                        <dd>@Game(sum.Worst)</dd>
+                    </dl>
+                    <p class="hint">Best and worst are by kills minus deaths. With one game in the session there is no worst.</p>
+                </section>
+            }
+        }
+    </div>
+}
+else if (!_loading && _error is null)
+{
+    <p class="muted">Loading…</p>
+}
+
+@code {
+    private int _range = 100;
+    private bool _loading;
+    private string? _status;
+    private string? _error;
+    private int _pveSkipped;
+    private DateTimeOffset? _selected;
+    private IReadOnlyList<PlaySession>? _sessions;
+    private IReadOnlyDictionary<string, string> _names = new Dictionary<string, string>();
+
+    protected override Task LoadPlayerAsync()
+    {
+        _sessions = null;
+        return LoadAsync();
+    }
+
+    private Task SetRangeAsync(int r) { _range = r; return LoadAsync(); }
+    private Task RefreshAsync() { Player?.ForgetHistory(); return LoadAsync(); }
+    private void Select(DateTimeOffset start) => _selected = _selected == start ? null : start;
+
+    private async Task LoadAsync()
+    {
+        if (_loading || Player is not { } player) return;
+        _loading = true;
+        _error = null;
+        _status = "Loading match history…";
+        try
+        {
+            var loaded = await SessionLoader.LoadAsync(player, Session, _range, (done, total) =>
+            {
+                _status = $"Loading match {done} of {total}…";
+                _ = InvokeAsync(StateHasChanged);
+            });
+            if (player != Player) return;
+            _pveSkipped = loaded.PveSkipped;
+            _names = loaded.Names;
+            _sessions = PlaySessions.Group(loaded.Games);
+            if (_selected is { } sel && _sessions.All(s => s.Start != sel)) _selected = null;
+        }
+        catch (Exception ex)
+        {
+            if (player == Player) _error = Explain(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Kd(SessionSummary s) => s.KD?.ToString("F2") ?? "–";
+    private static string Csr(int? change) => change is { } c ? c.ToString("+0;-0;0") : "–";
+
+    private RenderFragment Game(SessionGame? g) => g is null
+        ? @<span class="muted">–</span>
+        : @<text><a href="@Link($"matches/{g.MatchId}")">@Fmt.When(g.Start)</a>
+            <span class="muted">· @_names.GetValueOrDefault(g.MatchId) · @Fmt.Outcome(g.Outcome) · @g.Kills/@g.Deaths</span></text>;
+}

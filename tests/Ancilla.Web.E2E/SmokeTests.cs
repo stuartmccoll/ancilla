@@ -16,6 +16,8 @@ public sealed class SmokeTests(AppFixture app)
         { "matches", "Matches" },
         { "matches/trends", "Trends" },
         { "matches/insights", "Insights" },
+        { "matches/sessions", "Sessions" },
+        { "matches/goals", "Goals" },
         { "matches/players", "Players" },
         { $"matches/{HaloWorld.Ids.Match(0)}", "Slayer" },
         { $"matches/{HaloWorld.Ids.Match(1)}/timeline", "Match timeline" },
